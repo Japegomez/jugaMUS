@@ -14,6 +14,7 @@ _Aplicación móvil multiplataforma para la comunidad de jugadores de mus en Esp
 [![Expo](https://img.shields.io/badge/Expo_SDK-54-000020?style=flat-square&logo=expo&logoColor=white)](https://expo.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Supabase](https://img.shields.io/badge/Supabase-Backend-3FCF8E?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com/)
+
 [![CI](https://github.com/Japegomez/jugaMUS/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Japegomez/jugaMUS/actions/workflows/ci.yml)
 [![Release](https://github.com/Japegomez/jugaMUS/actions/workflows/eas.yml/badge.svg?branch=main)](https://github.com/Japegomez/jugaMUS/actions/workflows/eas.yml)
 
