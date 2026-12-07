@@ -39,6 +39,15 @@ App móvil (Expo / React Native) para organizar partidas, torneos y ligas de mus
 - Commits convencionales (`feat`/`fix`/`chore`/`docs`…). Commits y push solo si el usuario lo pide.
 - Antes de merge: lint, type-check y tests verdes. Cobertura CI ≥60% en `src/{utils,lib,services,hooks}`.
 
+## Dependabot
+
+- Rama base de las PRs: `develop` (rama por defecto; `.github/dependabot.yml` sin `target-branch`, así las security updates también van a `develop`). Merge a `main` = release EAS (`eas.yml`): nunca mergear PRs de Dependabot a `main`.
+- Merge: squash, una PR cada vez; tras cada merge, `@dependabot rebase` en las que queden `BEHIND`/`DIRTY` por `package-lock.json`.
+- Calidad (orden): `npm ci` · `npm run lint` · `npm run type-check` · `npm run test:ci` · `npm run audit:ci`. Compatibilidad: `npx expo install --check`.
+- No actualizar (cerrar si aparecen): majors (`npx expo upgrade` / manual); `image-size` (Metro 0.83 de SDK 54); minors/patches de paquetes fijados por Expo: `react`, `react-dom`, `react-test-renderer`, `react-native`, `react-native-*`, `@react-native-community/*`, `@react-native-async-storage/*`, `@sentry/react-native`, `expo*`, `@expo/*`.
+- Prohibido para "arreglar" Dependabot: overrides de `image-size` / `minimatch` / `glob`; excepciones de audit que no sean por GHSA en `scripts/npm-audit-ci.mjs`; bajar la cobertura (≥60%); editar `vendor/`.
+- Comentarios en PRs en inglés; commits `fix(deps): …`. Tras cambiar código: `graphify update .`.
+
 ## Prohibiciones
 
 - No secretos ni PII en prompts, commits ni logs. No commitear `.env*`, `google-services.json`, claves `.p8` / Play JSON.
