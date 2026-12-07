@@ -1,6 +1,6 @@
 name: Release
 
-# Pipeline: quality → next version (semantic-release dry run) → EAS build (Android + iOS) → submit (Play + App Store Connect / TestFlight) → semantic-release (tag + GitHub Release) → sync version to develop.
+# Pipeline: quality → next version (semantic-release dry run) → EAS build (Android + iOS) → submit (Play + App Store Connect / TestFlight) → semantic-release (tag + GitHub Release) → sync version to develop. In parallel: back-merge main into develop.
 on:
   push:
     branches: [main]
@@ -52,6 +52,39 @@ jobs:
           -p @semantic-release/exec@7.1.0
           -p conventional-changelog-conventionalcommits@9.3.1
           semantic-release --dry-run
+
+  # Back-merge: every push to main (release or not) leaves a merge commit that develop lacks,
+  # so the next develop → main PR shows up as BEHIND. Bring main into develop right away:
+  # fast-forward when develop has nothing new, otherwise a regular merge commit.
+  # Independent of the release jobs, so it also runs when a build/submit fails.
+  # develop has no ruleset, so GITHUB_TOKEN can push (and that push triggers no workflows).
+  back-merge:
+    name: Back-merge main into develop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Merge main into develop
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "develop already contains main"
+            exit 0
+          fi
+          if ! git merge --ff-only origin/main; then
+            git merge --no-edit -m "chore: back-merge main into develop" origin/main || {
+              echo "::error::Conflicts merging main into develop. Merge main into develop manually."
+              exit 1
+            }
+          fi
+          git push origin HEAD:develop
 
   build-android:
     name: EAS Build — Android
