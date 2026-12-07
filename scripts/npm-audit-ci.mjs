@@ -9,7 +9,6 @@
  *   ArrayBuffer/TypedArray API). Needs Metro 0.87+.
  * - `minimatch` (eslint/jest/Expo): fix 11.0.1+ breaks minimatch@3 CJS default
  *   export consumers (`test-exclude`).
- * - `glob` (Expo CLI/config): fix 14.0.2+ while Expo 54 pins `glob@13.x`.
  * - `tar` (only via `@expo/cli`, overridden to the last 7.x): the advisories below
  *   are fixed only in tar 8.x (Node >=22, ESM-first), while Expo CLI 54 depends on
  *   tar 7. Expo CLI only extracts npm-registry template tarballs at build time and
@@ -25,7 +24,6 @@ const ALLOWED_GHSA = new Set([
   'GHSA-w3rx-r6r6-pgpr', // image-size ICNS infinite loop
   'GHSA-5p2g-fcmc-qvqq', // image-size JXL/HEIF infinite loop
   'GHSA-g3hv-75wg-m249', // minimatch globparts amplification
-  'GHSA-3g3m-2fjr-6pw4', // glob AbortSignal cancellation bypass
   // tar 7.x (fixed only in 8.x) — symlink/linkpath containment
   'GHSA-3wwj-8j6r-q339',
   'GHSA-4pf9-5fpx-xmr6',
@@ -53,7 +51,7 @@ const ALLOWED_GHSA = new Set([
   'GHSA-xm6h-2993-3ch9',
 ])
 
-const ALLOWED_PACKAGES = new Set(['image-size', 'minimatch', 'glob', 'tar'])
+const ALLOWED_PACKAGES = new Set(['image-size', 'minimatch', 'tar'])
 
 /**
  * Check if an advisory hit is blocking (not allowlisted).
