@@ -1,6 +1,6 @@
 name: Release
 
-# Pipeline: quality → semantic-release (version + tag + GitHub Release) → EAS build (Android + iOS) → submit (Play + App Store Connect / TestFlight).
+# Pipeline: quality → next version (semantic-release dry run) → EAS build (Android + iOS) → submit (Play + App Store Connect / TestFlight) → semantic-release (tag + GitHub Release) → sync version to develop. In parallel: back-merge main into develop.
 on:
   push:
     branches: [main]
@@ -14,21 +14,23 @@ jobs:
       contents: read
     uses: ./.github/workflows/quality.yml
 
-  # semantic-release (.releaserc.json) reads the Conventional Commits merged since the last
-  # v* tag, picks the next version, tags the main commit, pushes ONLY the tag and creates the
-  # GitHub Release with notes. No commit is pushed to main (protected), so this workflow
-  # runs once per merge. If nothing releasable was merged, `version` is empty and the
-  # build/submit jobs are skipped.
+  # Dry run of semantic-release (.releaserc.json): reads the Conventional Commits merged since
+  # the last v* tag and picks the next version WITHOUT creating the tag or the GitHub Release
+  # (verifyReleaseCmd writes it to the step outputs; it runs in dry-run mode too).
+  # If nothing releasable was merged, `version` is empty and every later job is skipped.
+  # contents: write is needed because semantic-release checks push access even in dry-run.
   # Run via npx with pinned versions so the release tooling stays out of package-lock.json.
-  release-tag:
-    name: Semantic release
+  # Keep the conventionalcommits preset on 9.x: 10.x needs conventional-changelog-writer 9,
+  # but semantic-release 25 (release-notes-generator 14) ships writer 8.
+  version:
+    name: Next version (dry run)
     runs-on: ubuntu-latest
     needs: [quality]
     permissions:
       contents: write
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
+      version: ${{ steps.next.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -40,54 +42,57 @@ jobs:
           # semantic-release 25 requires Node ^22.14
           node-version: 22
 
-      - name: Run semantic-release
-        id: release
+      - name: Compute next version
+        id: next
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           npx --yes
           -p semantic-release@25.0.9
           -p @semantic-release/exec@7.1.0
-          -p conventional-changelog-conventionalcommits@10.4.1
-          semantic-release
+          -p conventional-changelog-conventionalcommits@9.3.1
+          semantic-release --dry-run
 
-  # Keeps app.json / package.json on develop in step with the released version.
+  # Back-merge: every push to main (release or not) leaves a merge commit that develop lacks,
+  # so the next develop → main PR shows up as BEHIND. Bring main into develop right away:
+  # fast-forward when develop has nothing new, otherwise a regular merge commit.
+  # Independent of the release jobs, so it also runs when a build/submit fails.
   # develop has no ruleset, so GITHUB_TOKEN can push (and that push triggers no workflows).
-  sync-develop:
-    name: Sync version to develop
+  back-merge:
+    name: Back-merge main into develop
     runs-on: ubuntu-latest
-    needs: [release-tag]
-    if: needs.release-tag.outputs.version != ''
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
         with:
           ref: develop
+          fetch-depth: 0
 
-      - name: Commit version bump to develop
-        env:
-          VERSION: ${{ needs.release-tag.outputs.version }}
+      - name: Merge main into develop
         run: |
-          node scripts/set-version.js "$VERSION"
-          if git diff --quiet; then
-            echo "develop already at ${VERSION} or ahead"
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore(release): v${VERSION}"
-          git push origin HEAD:develop || { git pull --rebase origin develop && git push origin HEAD:develop; }
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "develop already contains main"
+            exit 0
+          fi
+          if ! git merge --ff-only origin/main; then
+            git merge --no-edit -m "chore: back-merge main into develop" origin/main || {
+              echo "::error::Conflicts merging main into develop. Merge main into develop manually."
+              exit 1
+            }
+          fi
+          git push origin HEAD:develop
 
   build-android:
     name: EAS Build — Android
     runs-on: ubuntu-latest
-    needs: [release-tag]
-    if: needs.release-tag.outputs.version != ''
+    needs: [version]
+    if: needs.version.outputs.version != ''
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -109,7 +114,7 @@ jobs:
       # Uncommitted on purpose: EAS uploads the working tree (eas.json has no requireCommit).
       - name: Set release version
         env:
-          VERSION: ${{ needs.release-tag.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: node scripts/set-version.js "$VERSION"
 
       - name: Build Android (production)
@@ -118,12 +123,10 @@ jobs:
   build-ios:
     name: EAS Build — iOS
     runs-on: ubuntu-latest
-    needs: [release-tag]
-    if: needs.release-tag.outputs.version != ''
+    needs: [version]
+    if: needs.version.outputs.version != ''
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -145,7 +148,7 @@ jobs:
       # Uncommitted on purpose: EAS uploads the working tree (eas.json has no requireCommit).
       - name: Set release version
         env:
-          VERSION: ${{ needs.release-tag.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: node scripts/set-version.js "$VERSION"
 
       - name: Build iOS (production)
@@ -154,11 +157,9 @@ jobs:
   submit-android:
     name: EAS Submit — Google Play
     runs-on: ubuntu-latest
-    needs: [release-tag, build-android]
+    needs: [build-android]
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -190,11 +191,9 @@ jobs:
   submit-ios:
     name: EAS Submit — App Store Connect
     runs-on: ubuntu-latest
-    needs: [release-tag, build-ios]
+    needs: [build-ios]
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -216,3 +215,77 @@ jobs:
       # ASC API key stored in EAS (from eas submit / --auto-submit). Requires EXPO_TOKEN only.
       - name: Submit to App Store Connect (TestFlight)
         run: eas submit --platform ios --latest --non-interactive
+
+  # Only after BOTH stores accepted the builds: semantic-release for real. It tags the same
+  # main commit that was built, pushes ONLY the tag and creates the GitHub Release with notes.
+  # No commit is pushed to main (protected), so this workflow runs once per merge.
+  # If a build or submit fails, no tag/release exists: fix, merge again, same version.
+  release:
+    name: Semantic release
+    runs-on: ubuntu-latest
+    needs: [version, submit-android, submit-ios]
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          # semantic-release 25 requires Node ^22.14
+          node-version: 22
+
+      - name: Run semantic-release
+        id: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          npx --yes
+          -p semantic-release@25.0.9
+          -p @semantic-release/exec@7.1.0
+          -p conventional-changelog-conventionalcommits@9.3.1
+          semantic-release
+
+      # semantic-release exits 0 without releasing if main moved on while the builds ran.
+      - name: Check released version matches the built one
+        env:
+          PLANNED: ${{ needs.version.outputs.version }}
+          RELEASED: ${{ steps.release.outputs.version }}
+        run: |
+          if [ "$PLANNED" != "$RELEASED" ]; then
+            echo "::error::Built ${PLANNED} but released '${RELEASED}'. Tag v${PLANNED} manually on ${GITHUB_SHA} or re-run this job."
+            exit 1
+          fi
+
+  # Keeps app.json / package.json on develop in step with the released version.
+  # develop has no ruleset, so GITHUB_TOKEN can push (and that push triggers no workflows).
+  sync-develop:
+    name: Sync version to develop
+    runs-on: ubuntu-latest
+    needs: [release]
+    if: needs.release.outputs.version != ''
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: develop
+
+      - name: Commit version bump to develop
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          node scripts/set-version.js "$VERSION"
+          if git diff --quiet; then
+            echo "develop already at ${VERSION} or ahead"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): v${VERSION}"
+          git push origin HEAD:develop || { git pull --rebase origin develop && git push origin HEAD:develop; }
