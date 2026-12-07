@@ -1,6 +1,6 @@
 name: Release
 
-# Pipeline: quality → release tag → EAS build (Android + iOS) → submit (Play + App Store Connect / TestFlight).
+# Pipeline: quality → semantic-release (version + tag + GitHub Release) → EAS build (Android + iOS) → submit (Play + App Store Connect / TestFlight).
 on:
   push:
     branches: [main]
@@ -14,38 +14,80 @@ jobs:
       contents: read
     uses: ./.github/workflows/quality.yml
 
+  # semantic-release (.releaserc.json) reads the Conventional Commits merged since the last
+  # v* tag, picks the next version, tags the main commit, pushes ONLY the tag and creates the
+  # GitHub Release with notes. No commit is pushed to main (protected), so this workflow
+  # runs once per merge. If nothing releasable was merged, `version` is empty and the
+  # build/submit jobs are skipped.
+  # Run via npx with pinned versions so the release tooling stays out of package-lock.json.
   release-tag:
-    name: Tag release
+    name: Semantic release
     runs-on: ubuntu-latest
     needs: [quality]
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          # semantic-release 25 requires Node ^22.14
+          node-version: 22
+
+      - name: Run semantic-release
+        id: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          npx --yes
+          -p semantic-release@25.0.9
+          -p @semantic-release/exec@7.1.0
+          -p conventional-changelog-conventionalcommits@10.4.1
+          semantic-release
+
+  # Keeps app.json / package.json on develop in step with the released version.
+  # develop has no ruleset, so GITHUB_TOKEN can push (and that push triggers no workflows).
+  sync-develop:
+    name: Sync version to develop
+    runs-on: ubuntu-latest
+    needs: [release-tag]
+    if: needs.release-tag.outputs.version != ''
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: develop
 
-      - name: Create and push tag
+      - name: Commit version bump to develop
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
         run: |
-          VERSION=$(node -p "require('./app.json').expo.version")
-          STAMP=$(date -u +%Y%m%d.%H%M)
-          TAG="v${VERSION}-${STAMP}"
-          # Avoid collision if two releases run in the same minute
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            TAG="${TAG}-${GITHUB_RUN_NUMBER}"
+          node scripts/set-version.js "$VERSION"
+          if git diff --quiet; then
+            echo "develop already at ${VERSION} or ahead"
+            exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "Release $TAG (commit ${GITHUB_SHA::7})"
-          git push origin "$TAG"
+          git commit -am "chore(release): v${VERSION}"
+          git push origin HEAD:develop || { git pull --rebase origin develop && git push origin HEAD:develop; }
 
   build-android:
     name: EAS Build — Android
     runs-on: ubuntu-latest
     needs: [release-tag]
+    if: needs.release-tag.outputs.version != ''
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -63,6 +105,12 @@ jobs:
           eas-version: latest
           packager: npm
           token: ${{ secrets.EXPO_TOKEN }}
+
+      # Uncommitted on purpose: EAS uploads the working tree (eas.json has no requireCommit).
+      - name: Set release version
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: node scripts/set-version.js "$VERSION"
 
       - name: Build Android (production)
         run: eas build --profile production --platform android --non-interactive
@@ -71,8 +119,11 @@ jobs:
     name: EAS Build — iOS
     runs-on: ubuntu-latest
     needs: [release-tag]
+    if: needs.release-tag.outputs.version != ''
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -91,15 +142,23 @@ jobs:
           packager: npm
           token: ${{ secrets.EXPO_TOKEN }}
 
+      # Uncommitted on purpose: EAS uploads the working tree (eas.json has no requireCommit).
+      - name: Set release version
+        env:
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: node scripts/set-version.js "$VERSION"
+
       - name: Build iOS (production)
         run: eas build --profile production --platform ios --non-interactive
 
   submit-android:
     name: EAS Submit — Google Play
     runs-on: ubuntu-latest
-    needs: [build-android]
+    needs: [release-tag, build-android]
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -131,9 +190,11 @@ jobs:
   submit-ios:
     name: EAS Submit — App Store Connect
     runs-on: ubuntu-latest
-    needs: [build-ios]
+    needs: [release-tag, build-ios]
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-tag.outputs.tag }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
