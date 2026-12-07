@@ -20,6 +20,8 @@ jobs:
   # If nothing releasable was merged, `version` is empty and every later job is skipped.
   # contents: write is needed because semantic-release checks push access even in dry-run.
   # Run via npx with pinned versions so the release tooling stays out of package-lock.json.
+  # Keep the conventionalcommits preset on 9.x: 10.x needs conventional-changelog-writer 9,
+  # but semantic-release 25 (release-notes-generator 14) ships writer 8.
   version:
     name: Next version (dry run)
     runs-on: ubuntu-latest
@@ -48,7 +50,7 @@ jobs:
           npx --yes
           -p semantic-release@25.0.9
           -p @semantic-release/exec@7.1.0
-          -p conventional-changelog-conventionalcommits@10.4.1
+          -p conventional-changelog-conventionalcommits@9.3.1
           semantic-release --dry-run
 
   build-android:
@@ -213,7 +215,7 @@ jobs:
           npx --yes
           -p semantic-release@25.0.9
           -p @semantic-release/exec@7.1.0
-          -p conventional-changelog-conventionalcommits@10.4.1
+          -p conventional-changelog-conventionalcommits@9.3.1
           semantic-release
 
       # semantic-release exits 0 without releasing if main moved on while the builds ran.
