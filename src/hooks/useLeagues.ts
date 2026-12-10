@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -10,11 +11,14 @@ import {
   cancelLeague,
   createLeague,
   createLeagueChallenge,
+  displayLeaguePairName,
   getLeague,
   grantLeaguePasswordAccess,
   joinLeaguePair,
   listLeagueChallenges,
   listLeagueMatches,
+  listLeagueRatingHistory,
+  listLeagueResultTimeline,
   listLeagueStandings,
   recordLeagueMatchAsReferee,
   rejectLeagueChallenge,
@@ -25,8 +29,17 @@ import {
   type AddLeaguePairInput,
   type LeagueInsert,
   type LeagueUpdate,
+  type LeagueWithPairs,
   type UpdateLeaguePairInput,
 } from '@/services/leagues.service'
+import { isOpenEloFormat } from '@/utils/leagueDisplay'
+import {
+  buildWeeklyRankingHistory,
+  eloRankAt,
+  roundRobinRankAt,
+  type HistoryEntity,
+  type TimedResult,
+} from '@/utils/leagueRankingHistory'
 
 export function leagueQueryKey(id: string) {
   return ['league', id] as const
@@ -49,6 +62,8 @@ export function invalidateLeagueQueries(queryClient: QueryClient, leagueId: stri
   queryClient.invalidateQueries({ queryKey: leagueStandingsQueryKey(leagueId) })
   queryClient.invalidateQueries({ queryKey: leagueMatchesQueryKey(leagueId) })
   queryClient.invalidateQueries({ queryKey: leagueChallengesQueryKey(leagueId) })
+  queryClient.invalidateQueries({ queryKey: leagueRankingHistoryQueryKey(leagueId) })
+  queryClient.invalidateQueries({ queryKey: ['league-rating-history', leagueId] })
 }
 
 export function useLeague(id: string) {
@@ -79,6 +94,79 @@ export function useLeagueMatches(id: string, enabled = true) {
     staleTime: LEAGUE_QUERY_STALE_TIME,
     refetchOnWindowFocus: true,
   })
+}
+
+export function leagueRankingHistoryQueryKey(id: string) {
+  return ['league-ranking-history', id] as const
+}
+
+/**
+ * Weekly ranking history (position deltas + trajectory chart data), derived on the fly
+ * from confirmed results. Round-robin ranks like the standings table; open Elo ranks by
+ * the Elo recorded after each match.
+ */
+export function useLeagueRankingHistory(league: LeagueWithPairs | undefined, enabled = true) {
+  const id = league?.id ?? ''
+  const isElo = Boolean(league && isOpenEloFormat(league.format))
+  const active = Boolean(id) && enabled
+
+  const timelineQ = useQuery({
+    queryKey: leagueRankingHistoryQueryKey(id),
+    queryFn: () => listLeagueResultTimeline(id),
+    enabled: active,
+    staleTime: LEAGUE_QUERY_STALE_TIME,
+    refetchOnWindowFocus: true,
+  })
+  const ratingQ = useQuery({
+    queryKey: ['league-rating-history', id] as const,
+    queryFn: () => listLeagueRatingHistory(id),
+    enabled: active && isElo,
+    staleTime: LEAGUE_QUERY_STALE_TIME,
+    refetchOnWindowFocus: true,
+  })
+
+  const history = useMemo(() => {
+    if (!league || !timelineQ.data) return null
+    if (isElo && !ratingQ.data) return null
+
+    const entities: HistoryEntity[] = league.pairs.map((p) => ({
+      id: p.id,
+      name: displayLeaguePairName(p),
+      joinedAtMs: new Date(p.created_at).getTime(),
+    }))
+    const results: TimedResult[] = timelineQ.data.map((r) => ({
+      pairAId: r.pair_a_id,
+      pairBId: r.pair_b_id,
+      teamAGames: r.team_a_games,
+      teamBGames: r.team_b_games,
+      playedAtMs: new Date(r.played_at).getTime(),
+    }))
+    const rankAt = isElo
+      ? eloRankAt(
+          results,
+          (ratingQ.data ?? []).map((e) => ({
+            pairId: e.pair_id,
+            eloAfter: e.elo_after,
+            atMs: new Date(e.created_at).getTime(),
+          })),
+          league.elo_initial
+        )
+      : roundRobinRankAt(results)
+
+    return buildWeeklyRankingHistory({
+      entities,
+      eventTimesMs: results.map((r) => r.playedAtMs),
+      rankAt,
+    })
+  }, [league, isElo, timelineQ.data, ratingQ.data])
+
+  return {
+    history,
+    isLoading: timelineQ.isLoading || (isElo && ratingQ.isLoading),
+    refetch: async () => {
+      await Promise.all([timelineQ.refetch(), isElo ? ratingQ.refetch() : Promise.resolve()])
+    },
+  }
 }
 
 export function useLeagueChallenges(id: string, enabled = true) {
@@ -113,15 +201,8 @@ export function useUpdateLeague() {
   const sessionUserId = useAuthStore((s) => s.session?.user.id)
 
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-      password,
-    }: {
-      id: string
-      data: LeagueUpdate
-      password?: string
-    }) => updateLeague(id, data, password),
+    mutationFn: ({ id, data, password }: { id: string; data: LeagueUpdate; password?: string }) =>
+      updateLeague(id, data, password),
     onSuccess: (row) => {
       invalidateLeagueQueries(queryClient, row.id)
       invalidatePublicExplore(queryClient)
@@ -238,13 +319,8 @@ export function useCreateLeagueChallenge() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({
-      leagueId,
-      challengedPairId,
-    }: {
-      leagueId: string
-      challengedPairId: string
-    }) => createLeagueChallenge(leagueId, challengedPairId),
+    mutationFn: ({ leagueId, challengedPairId }: { leagueId: string; challengedPairId: string }) =>
+      createLeagueChallenge(leagueId, challengedPairId),
     onSuccess: (_ch, { leagueId }) => {
       invalidateLeagueQueries(queryClient, leagueId)
     },

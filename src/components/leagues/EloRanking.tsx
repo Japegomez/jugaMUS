@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
 
+import { RankDelta } from '@/components/leagues/RankDelta'
 import type { LeagueStandingRow } from '@/services/leagues.service'
 import { Colors } from '@/theme/colors'
 import { Fonts } from '@/theme/typography'
@@ -7,10 +8,12 @@ import { Fonts } from '@/theme/typography'
 type EloRankingProps = {
   rows: LeagueStandingRow[]
   emptyLabel?: string
+  /** Weekly position change per pair id (see useLeagueRankingHistory). */
+  deltas?: Record<string, number | null>
 }
 
 /** Ranking by Elo (open league). Rows should already be sorted by current_elo desc. */
-export function EloRanking({ rows, emptyLabel = 'Sin clasificados aún' }: EloRankingProps) {
+export function EloRanking({ rows, emptyLabel = 'Sin clasificados aún', deltas }: EloRankingProps) {
   const sorted = [...rows].sort((a, b) => {
     if (b.current_elo !== a.current_elo) return b.current_elo - a.current_elo
     if (b.wins !== a.wins) return b.wins - a.wins
@@ -29,6 +32,11 @@ export function EloRanking({ rows, emptyLabel = 'Sin clasificados aún' }: EloRa
         return (
           <View key={row.pair_id} style={[styles.row, isPodium && styles.rowPodium]}>
             <Text style={[styles.rank, isPodium && styles.rankPodium]}>{rank}</Text>
+            {deltas ? (
+              <View style={styles.delta}>
+                <RankDelta delta={deltas[row.pair_id]} />
+              </View>
+            ) : null}
             <View style={styles.info}>
               <Text style={styles.name} numberOfLines={1}>
                 {row.pair_name}
@@ -46,7 +54,12 @@ export function EloRanking({ rows, emptyLabel = 'Sin clasificados aún' }: EloRa
 }
 
 const styles = StyleSheet.create({
-  empty: { color: Colors.textSecondary, fontStyle: 'italic', paddingVertical: 12, textAlign: 'center' },
+  empty: {
+    color: Colors.textSecondary,
+    fontStyle: 'italic',
+    paddingVertical: 12,
+    textAlign: 'center',
+  },
   list: { gap: 8 },
   row: {
     flexDirection: 'row',
@@ -67,6 +80,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   rankPodium: { color: Colors.primary, fontSize: 18 },
+  delta: { width: 34, alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1 },
   name: { fontSize: 15, fontFamily: Fonts.semiBold, color: Colors.textPrimary },
   meta: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },

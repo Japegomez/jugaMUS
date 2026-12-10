@@ -348,6 +348,41 @@ export async function listLeagueMatches(leagueId: string): Promise<LeagueMatchRo
   return (data ?? []) as LeagueMatchRow[]
 }
 
+export type LeagueResultTimelineRow = {
+  match_id: string
+  pair_a_id: string
+  pair_b_id: string
+  team_a_games: number
+  team_b_games: number
+  played_at: string
+}
+
+export async function listLeagueResultTimeline(
+  leagueId: string
+): Promise<LeagueResultTimelineRow[]> {
+  const { data, error } = await supabase.rpc('list_league_result_timeline', {
+    p_league_id: leagueId,
+  })
+  if (error) throw new Error(mapLeagueRpcError(error.message))
+  return (data ?? []) as LeagueResultTimelineRow[]
+}
+
+export type LeagueRatingEventRow = {
+  pair_id: string
+  elo_after: number
+  created_at: string
+}
+
+export async function listLeagueRatingHistory(leagueId: string): Promise<LeagueRatingEventRow[]> {
+  const { data, error } = await supabase
+    .from('league_rating_history')
+    .select('pair_id, elo_after, created_at')
+    .eq('league_id', leagueId)
+    .order('created_at', { ascending: true })
+  if (error) throw new Error(error.message)
+  return (data ?? []) as LeagueRatingEventRow[]
+}
+
 export async function listLeagueChallenges(leagueId: string): Promise<LeagueChallengeRow[]> {
   const { data, error } = await supabase
     .from('league_challenges')
