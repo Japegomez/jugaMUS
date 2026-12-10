@@ -19,7 +19,15 @@ import {
   type LeagueFormat,
 } from '@/constants'
 import { useLeague, useUpdateLeague } from '@/hooks/useLeagues'
-import { DEFAULT_LEAGUE_CITY, DEFAULT_LEAGUE_TITLE, leaguePlacePayload } from '@/utils/leagueForm'
+import { isOpenFormat } from '@/utils/leagueDisplay'
+import {
+  DEFAULT_LEAGUE_CITY,
+  DEFAULT_LEAGUE_TITLE,
+  LEAGUE_FORM_FORMATS,
+  leaguePlacePayload,
+  parseLeaguePoints,
+  validateLeaguePoints,
+} from '@/utils/leagueForm'
 import { Colors } from '@/theme/colors'
 import { Fonts } from '@/theme/typography'
 import { screenTopPadding } from '@/theme/layout'
@@ -33,17 +41,22 @@ const schema = z
     city: z.string().trim().max(120).optional().or(z.literal('')),
     place_text: z.string().trim().max(150).optional().or(z.literal('')),
     duration_target_games: z.number().int().min(1).max(6),
-    format: z.enum([
-      LEAGUE_FORMAT.SINGLE_ROUND,
-      LEAGUE_FORMAT.DOUBLE_ROUND,
-      LEAGUE_FORMAT.OPEN_ELO,
-    ]),
+    format: z.enum(LEAGUE_FORM_FORMATS),
+    points_win: z.string().optional(),
+    points_loss: z.string().optional(),
     visibility: z.enum([MATCH_VISIBILITY.PUBLIC, MATCH_VISIBILITY.LINK, MATCH_VISIBILITY.PRIVATE]),
     password: z.string().max(100).optional().or(z.literal('')),
     notes: z.string().trim().max(300).optional().or(z.literal('')),
   })
   .superRefine((data, ctx) => {
-    if (data.format === LEAGUE_FORMAT.OPEN_ELO) {
+    if (data.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) {
+      const pointErrors = validateLeaguePoints(data.points_win, data.points_loss)
+      for (const key of ['points_win', 'points_loss'] as const) {
+        const message = pointErrors[key]
+        if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key] })
+      }
+    }
+    if (isOpenFormat(data.format)) {
       if (!data.end_at?.trim()) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -87,6 +100,8 @@ export default function EditLeagueScreen() {
           place_text: league.place_defined ? (league.place_text ?? '') : '',
           duration_target_games: league.duration_target_games,
           format: league.format as LeagueFormat,
+          points_win: String(league.points_win),
+          points_loss: String(league.points_loss),
           visibility: league.visibility as
             | typeof MATCH_VISIBILITY.PUBLIC
             | typeof MATCH_VISIBILITY.LINK
@@ -139,17 +154,19 @@ export default function EditLeagueScreen() {
           description: values.description || null,
           notes: values.notes || null,
           start_at: values.start_at,
-          end_at:
-            values.format === LEAGUE_FORMAT.OPEN_ELO
-              ? values.end_at || null
-              : values.end_at?.trim()
-                ? values.end_at
-                : null,
+          end_at: isOpenFormat(values.format)
+            ? values.end_at || null
+            : values.end_at?.trim()
+              ? values.end_at
+              : null,
           city: values.city?.trim() || DEFAULT_LEAGUE_CITY,
           ...leaguePlacePayload(values.place_text),
           duration_target_games: values.duration_target_games,
           visibility: values.visibility,
           format: values.format,
+          ...(values.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL
+            ? parseLeaguePoints(values.points_win, values.points_loss)
+            : {}),
         },
         password:
           values.visibility === MATCH_VISIBILITY.PRIVATE && values.password?.trim()
@@ -168,9 +185,7 @@ export default function EditLeagueScreen() {
       contentContainerStyle={[s.container, { paddingTop: screenTopPadding(insets.top, 8) }]}>
       <View style={s.closeBar}>
         <View style={{ flex: 1 }} />
-        <Pressable
-          onPress={goBack}
-          accessibilityRole="button">
+        <Pressable onPress={goBack} accessibilityRole="button">
           <Text style={s.closeX}>✕</Text>
         </Pressable>
       </View>
@@ -217,7 +232,7 @@ export default function EditLeagueScreen() {
           <DateTimePicker label="Inicio" value={field.value} onChange={field.onChange} />
         )}
       />
-      {formatValue === LEAGUE_FORMAT.OPEN_ELO ? (
+      {isOpenFormat(formatValue) ? (
         <Controller
           control={control}
           name="end_at"
@@ -230,6 +245,40 @@ export default function EditLeagueScreen() {
             />
           )}
         />
+      ) : null}
+      {formatValue === LEAGUE_FORMAT.OPEN_INDIVIDUAL ? (
+        <View style={s.pointsRow}>
+          <Controller
+            control={control}
+            name="points_win"
+            render={({ field }) => (
+              <View style={{ flex: 1 }}>
+                <Input
+                  label="Puntos por victoria"
+                  value={field.value ?? ''}
+                  onChangeText={field.onChange}
+                  keyboardType="number-pad"
+                  error={errors.points_win?.message}
+                />
+              </View>
+            )}
+          />
+          <Controller
+            control={control}
+            name="points_loss"
+            render={({ field }) => (
+              <View style={{ flex: 1 }}>
+                <Input
+                  label="Puntos por derrota"
+                  value={field.value ?? ''}
+                  onChangeText={field.onChange}
+                  keyboardType="number-pad"
+                  error={errors.points_loss?.message}
+                />
+              </View>
+            )}
+          />
+        </View>
       ) : null}
       <Controller
         control={control}
@@ -268,10 +317,7 @@ export default function EditLeagueScreen() {
           style={[s.chip, visibilityValue === MATCH_VISIBILITY.PUBLIC && s.chipSelected]}
           onPress={() => setValue('visibility', MATCH_VISIBILITY.PUBLIC)}>
           <Text
-            style={[
-              s.chipText,
-              visibilityValue === MATCH_VISIBILITY.PUBLIC && s.chipTextSelected,
-            ]}>
+            style={[s.chipText, visibilityValue === MATCH_VISIBILITY.PUBLIC && s.chipTextSelected]}>
             Pública
           </Text>
         </Pressable>
@@ -302,11 +348,7 @@ export default function EditLeagueScreen() {
         />
       ) : null}
 
-      <Button
-        title="Guardar"
-        onPress={handleSubmit(onSubmit)}
-        loading={updateLeague.isPending}
-      />
+      <Button title="Guardar" onPress={handleSubmit(onSubmit)} loading={updateLeague.isPending} />
     </KeyboardAwareScrollView>
   )
 }
@@ -321,6 +363,7 @@ const s = StyleSheet.create({
   meta: { color: Colors.textSecondary },
   label: { fontSize: 14, fontFamily: Fonts.semiBold, color: Colors.textPrimary },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pointsRow: { flexDirection: 'row', gap: 12 },
   chip: {
     borderWidth: 1,
     borderColor: Colors.border,
