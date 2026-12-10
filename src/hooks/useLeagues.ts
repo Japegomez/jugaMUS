@@ -8,14 +8,18 @@ import { LEAGUE_QUERY_STALE_TIME } from '@/constants'
 import {
   acceptLeagueChallenge,
   addLeaguePair,
+  addLeaguePlayer,
   cancelLeague,
   createLeague,
   createLeagueChallenge,
+  createLeagueIndividualMatch,
   displayLeaguePairName,
+  displayLeaguePlayerName,
   getLeague,
   grantLeaguePasswordAccess,
   joinLeaguePair,
   listLeagueChallenges,
+  listLeagueIndividualMatches,
   listLeagueMatches,
   listLeagueRatingHistory,
   listLeagueResultTimeline,
@@ -23,6 +27,7 @@ import {
   recordLeagueMatchAsReferee,
   rejectLeagueChallenge,
   removeLeaguePair,
+  removeLeaguePlayer,
   startLeague,
   updateLeague,
   updateLeaguePair,
@@ -32,7 +37,13 @@ import {
   type LeagueWithPairs,
   type UpdateLeaguePairInput,
 } from '@/services/leagues.service'
-import { isOpenEloFormat } from '@/utils/leagueDisplay'
+import { isIndividualFormat, isOpenEloFormat } from '@/utils/leagueDisplay'
+import {
+  computeIndividualStandings,
+  individualRankAt,
+  individualResultsFromMatches,
+  type IndividualPlayerInput,
+} from '@/utils/leagueIndividualStandings'
 import {
   buildWeeklyRankingHistory,
   eloRankAt,
@@ -53,6 +64,10 @@ export function leagueMatchesQueryKey(id: string) {
   return ['league-matches', id] as const
 }
 
+export function leagueIndividualMatchesQueryKey(id: string) {
+  return ['league-individual-matches', id] as const
+}
+
 export function leagueChallengesQueryKey(id: string) {
   return ['league-challenges', id] as const
 }
@@ -62,6 +77,7 @@ export function invalidateLeagueQueries(queryClient: QueryClient, leagueId: stri
   queryClient.invalidateQueries({ queryKey: leagueStandingsQueryKey(leagueId) })
   queryClient.invalidateQueries({ queryKey: leagueMatchesQueryKey(leagueId) })
   queryClient.invalidateQueries({ queryKey: leagueChallengesQueryKey(leagueId) })
+  queryClient.invalidateQueries({ queryKey: leagueIndividualMatchesQueryKey(leagueId) })
   queryClient.invalidateQueries({ queryKey: leagueRankingHistoryQueryKey(leagueId) })
   queryClient.invalidateQueries({ queryKey: ['league-rating-history', leagueId] })
 }
@@ -108,12 +124,13 @@ export function leagueRankingHistoryQueryKey(id: string) {
 export function useLeagueRankingHistory(league: LeagueWithPairs | undefined, enabled = true) {
   const id = league?.id ?? ''
   const isElo = Boolean(league && isOpenEloFormat(league.format))
+  const isIndividual = Boolean(league && isIndividualFormat(league.format))
   const active = Boolean(id) && enabled
 
   const timelineQ = useQuery({
     queryKey: leagueRankingHistoryQueryKey(id),
     queryFn: () => listLeagueResultTimeline(id),
-    enabled: active,
+    enabled: active && !isIndividual,
     staleTime: LEAGUE_QUERY_STALE_TIME,
     refetchOnWindowFocus: true,
   })
@@ -125,8 +142,35 @@ export function useLeagueRankingHistory(league: LeagueWithPairs | undefined, ena
     refetchOnWindowFocus: true,
   })
 
+  const individualQ = useQuery({
+    queryKey: leagueIndividualMatchesQueryKey(id),
+    queryFn: () => listLeagueIndividualMatches(id),
+    enabled: active && isIndividual,
+    staleTime: LEAGUE_QUERY_STALE_TIME,
+    refetchOnWindowFocus: true,
+  })
+
   const history = useMemo(() => {
-    if (!league || !timelineQ.data) return null
+    if (!league) return null
+
+    if (isIndividual) {
+      if (!individualQ.data) return null
+      const results = individualResultsFromMatches(individualQ.data)
+      return buildWeeklyRankingHistory({
+        entities: league.players.map((p) => ({
+          id: p.id,
+          name: displayLeaguePlayerName(p),
+          joinedAtMs: new Date(p.joined_at).getTime(),
+        })),
+        eventTimesMs: results.map((r) => r.playedAtMs),
+        rankAt: individualRankAt(results, {
+          pointsWin: league.points_win,
+          pointsLoss: league.points_loss,
+        }),
+      })
+    }
+
+    if (!timelineQ.data) return null
     if (isElo && !ratingQ.data) return null
 
     const entities: HistoryEntity[] = league.pairs.map((p) => ({
@@ -158,13 +202,60 @@ export function useLeagueRankingHistory(league: LeagueWithPairs | undefined, ena
       eventTimesMs: results.map((r) => r.playedAtMs),
       rankAt,
     })
-  }, [league, isElo, timelineQ.data, ratingQ.data])
+  }, [league, isElo, isIndividual, timelineQ.data, ratingQ.data, individualQ.data])
 
   return {
     history,
-    isLoading: timelineQ.isLoading || (isElo && ratingQ.isLoading),
+    isLoading:
+      (!isIndividual && timelineQ.isLoading) ||
+      (isElo && ratingQ.isLoading) ||
+      (isIndividual && individualQ.isLoading),
     refetch: async () => {
-      await Promise.all([timelineQ.refetch(), isElo ? ratingQ.refetch() : Promise.resolve()])
+      if (!active) return
+      await Promise.all([
+        isIndividual ? individualQ.refetch() : timelineQ.refetch(),
+        isElo ? ratingQ.refetch() : Promise.resolve(),
+      ])
+    },
+  }
+}
+
+export function useLeagueIndividualMatches(id: string, enabled = true) {
+  return useQuery({
+    queryKey: leagueIndividualMatchesQueryKey(id),
+    queryFn: () => listLeagueIndividualMatches(id),
+    enabled: Boolean(id) && enabled,
+    staleTime: LEAGUE_QUERY_STALE_TIME,
+    refetchOnWindowFocus: true,
+  })
+}
+
+/** Individual league ranking (points), computed on the fly from confirmed results. */
+export function useLeagueIndividualStandings(league: LeagueWithPairs | undefined, enabled = true) {
+  const isIndividual = Boolean(league && isIndividualFormat(league.format))
+  const matchesQ = useLeagueIndividualMatches(league?.id ?? '', enabled && isIndividual)
+
+  const rows = useMemo(() => {
+    if (!league || !isIndividual) return []
+    const players: IndividualPlayerInput[] = league.players.map((p) => ({
+      id: p.id,
+      name: displayLeaguePlayerName(p),
+      joinedAtMs: new Date(p.joined_at).getTime(),
+    }))
+    return computeIndividualStandings(players, individualResultsFromMatches(matchesQ.data ?? []), {
+      pointsWin: league.points_win,
+      pointsLoss: league.points_loss,
+    })
+  }, [league, isIndividual, matchesQ.data])
+
+  return {
+    rows,
+    matches: matchesQ.data ?? [],
+    isLoading: matchesQ.isLoading,
+    isRefetching: matchesQ.isRefetching,
+    /** No-op unless this is an individual league the viewer can read. */
+    refetch: async () => {
+      if (league && isIndividual && enabled) await matchesQ.refetch()
     },
   }
 }
@@ -246,6 +337,48 @@ export function useAddLeaguePair() {
   return useMutation({
     mutationFn: (input: AddLeaguePairInput) => addLeaguePair(input),
     onSuccess: (_pair, input) => {
+      invalidateLeagueQueries(queryClient, input.leagueId)
+      invalidateMyMatchesDashboard(queryClient, sessionUserId)
+    },
+  })
+}
+
+export function useAddLeaguePlayer() {
+  const queryClient = useQueryClient()
+  const sessionUserId = useAuthStore((s) => s.session?.user.id)
+
+  return useMutation({
+    mutationFn: (input: { leagueId: string; userId?: string | null; name?: string | null }) =>
+      addLeaguePlayer(input),
+    onSuccess: (_player, input) => {
+      invalidateLeagueQueries(queryClient, input.leagueId)
+      invalidateMyMatchesDashboard(queryClient, sessionUserId)
+    },
+  })
+}
+
+export function useRemoveLeaguePlayer() {
+  const queryClient = useQueryClient()
+  const sessionUserId = useAuthStore((s) => s.session?.user.id)
+
+  return useMutation({
+    mutationFn: ({ playerId }: { playerId: string; leagueId: string }) =>
+      removeLeaguePlayer(playerId),
+    onSuccess: (_void, { leagueId }) => {
+      invalidateLeagueQueries(queryClient, leagueId)
+      invalidateMyMatchesDashboard(queryClient, sessionUserId)
+    },
+  })
+}
+
+export function useCreateLeagueIndividualMatch() {
+  const queryClient = useQueryClient()
+  const sessionUserId = useAuthStore((s) => s.session?.user.id)
+
+  return useMutation({
+    mutationFn: (input: { leagueId: string; teamA: [string, string]; teamB: [string, string] }) =>
+      createLeagueIndividualMatch(input),
+    onSuccess: (_matchId, input) => {
       invalidateLeagueQueries(queryClient, input.leagueId)
       invalidateMyMatchesDashboard(queryClient, sessionUserId)
     },

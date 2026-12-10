@@ -38,11 +38,18 @@ import {
 import { isLeaguePairComplete, type LeaguePairRow } from '@/services/leagues.service'
 import { acknowledgeAlert, confirmAlert, showAlert } from '@/utils/alert'
 import { showFormFieldsMissingAlert } from '@/utils/formValidation'
+import { isOpenFormat } from '@/utils/leagueDisplay'
 import {
   AUTO_START_LEAGUE_ALERT,
   DEFAULT_LEAGUE_CITY,
   DEFAULT_LEAGUE_TITLE,
+  DEFAULT_POINTS_LOSS_TEXT,
+  DEFAULT_POINTS_WIN_TEXT,
+  INDIVIDUAL_LEAGUE_CREATED_ALERT,
+  LEAGUE_FORM_FORMATS,
   leaguePlacePayload,
+  parseLeaguePoints,
+  validateLeaguePoints,
 } from '@/utils/leagueForm'
 import { Colors } from '@/theme/colors'
 import { Fonts } from '@/theme/typography'
@@ -67,11 +74,9 @@ const schema = z
       .optional()
       .or(z.literal('')),
     duration_target_games: z.number().int().min(1).max(6),
-    format: z.enum([
-      LEAGUE_FORMAT.SINGLE_ROUND,
-      LEAGUE_FORMAT.DOUBLE_ROUND,
-      LEAGUE_FORMAT.OPEN_ELO,
-    ]),
+    format: z.enum(LEAGUE_FORM_FORMATS),
+    points_win: z.string().optional(),
+    points_loss: z.string().optional(),
     visibility: z.enum([MATCH_VISIBILITY.PUBLIC, MATCH_VISIBILITY.LINK, MATCH_VISIBILITY.PRIVATE]),
     password: z.string().max(100, 'Contraseña demasiado larga').optional().or(z.literal('')),
     notes: z.string().trim().max(300).optional().or(z.literal('')),
@@ -84,7 +89,14 @@ const schema = z
         path: ['password'],
       })
     }
-    if (data.format === LEAGUE_FORMAT.OPEN_ELO) {
+    if (data.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) {
+      const pointErrors = validateLeaguePoints(data.points_win, data.points_loss)
+      for (const key of ['points_win', 'points_loss'] as const) {
+        const message = pointErrors[key]
+        if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key] })
+      }
+    }
+    if (isOpenFormat(data.format)) {
       if (!data.end_at?.trim()) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -126,6 +138,8 @@ function createDefaultFormValues(): FormValues {
     place_text: '',
     duration_target_games: 3,
     format: LEAGUE_FORMAT.SINGLE_ROUND,
+    points_win: DEFAULT_POINTS_WIN_TEXT,
+    points_loss: DEFAULT_POINTS_LOSS_TEXT,
     visibility: MATCH_VISIBILITY.PUBLIC,
     password: '',
     notes: '',
@@ -200,16 +214,29 @@ export default function CreateLeagueScreen() {
           description: values.description || null,
           notes: values.notes || null,
           start_at: values.start_at,
-          end_at: values.format === LEAGUE_FORMAT.OPEN_ELO ? values.end_at?.trim() || null : null,
+          end_at: isOpenFormat(values.format) ? values.end_at?.trim() || null : null,
           city: values.city?.trim() || DEFAULT_LEAGUE_CITY,
           ...leaguePlacePayload(values.place_text),
           duration_target_games: values.duration_target_games,
           visibility: values.visibility,
           location_privacy: 'participants_only',
           format: values.format,
+          ...(values.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL
+            ? parseLeaguePoints(values.points_win, values.points_loss)
+            : {}),
         },
         password: values.visibility === MATCH_VISIBILITY.PRIVATE ? values.password : undefined,
       })
+      if (values.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) {
+        // Individual leagues have no pair step: players are managed from the league screen.
+        await acknowledgeAlert(
+          INDIVIDUAL_LEAGUE_CREATED_ALERT.title,
+          INDIVIDUAL_LEAGUE_CREATED_ALERT.message
+        )
+        reset(createDefaultFormValues())
+        router.replace(`/(tabs)/leagues/${row.id}` as Href)
+        return
+      }
       setLeagueId(row.id)
       setStep(2)
     } catch (err) {
@@ -361,7 +388,7 @@ export default function CreateLeagueScreen() {
               selected={formatValue === fmt}
               onPress={() => {
                 setValue('format', fmt, { shouldValidate: true })
-                if (fmt === LEAGUE_FORMAT.OPEN_ELO) {
+                if (isOpenFormat(fmt)) {
                   setValue('end_at', defaultEndAt())
                 }
               }}
@@ -382,7 +409,7 @@ export default function CreateLeagueScreen() {
           )}
         />
 
-        {formatValue === LEAGUE_FORMAT.OPEN_ELO ? (
+        {isOpenFormat(formatValue) ? (
           <Controller
             control={control}
             name="end_at"
@@ -395,6 +422,41 @@ export default function CreateLeagueScreen() {
               />
             )}
           />
+        ) : null}
+
+        {formatValue === LEAGUE_FORMAT.OPEN_INDIVIDUAL ? (
+          <View style={s.chipRow}>
+            <Controller
+              control={control}
+              name="points_win"
+              render={({ field }) => (
+                <View style={{ flex: 1 }}>
+                  <Input
+                    label="Puntos por victoria"
+                    value={field.value ?? ''}
+                    onChangeText={field.onChange}
+                    keyboardType="number-pad"
+                    error={errors.points_win?.message}
+                  />
+                </View>
+              )}
+            />
+            <Controller
+              control={control}
+              name="points_loss"
+              render={({ field }) => (
+                <View style={{ flex: 1 }}>
+                  <Input
+                    label="Puntos por derrota"
+                    value={field.value ?? ''}
+                    onChangeText={field.onChange}
+                    keyboardType="number-pad"
+                    error={errors.points_loss?.message}
+                  />
+                </View>
+              )}
+            />
+          </View>
         ) : null}
 
         <Controller
