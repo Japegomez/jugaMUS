@@ -889,6 +889,11 @@ function mapLeagueRpcError(message: string): string {
   }
   if (message.includes('duplicate_players')) return 'Un jugador no puede estar dos veces'
   if (message.includes('player_not_in_league')) return 'Algún jugador no pertenece a la liga'
+  if (message.includes('must_play_in_match'))
+    return 'Solo puedes registrar partidos en los que juegas'
+  if (message.includes('each_team_needs_account')) {
+    return 'Cada equipo necesita al menos un jugador con cuenta para validar el resultado'
+  }
   if (message.includes('invalid_points')) {
     return 'Puntos no válidos (0–20; la victoria no puede valer menos que la derrota)'
   }
