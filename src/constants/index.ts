@@ -38,6 +38,7 @@ export const LEAGUE_FORMAT = {
   SINGLE_ROUND: 'single_round',
   DOUBLE_ROUND: 'double_round',
   OPEN_ELO: 'open_elo',
+  OPEN_INDIVIDUAL: 'open_individual',
 } as const
 
 export type LeagueFormat = (typeof LEAGUE_FORMAT)[keyof typeof LEAGUE_FORMAT]
@@ -46,10 +47,14 @@ export const LEAGUE_FORMAT_LABELS: Record<LeagueFormat, string> = {
   single_round: 'Solo ida',
   double_round: 'Ida y vuelta',
   open_elo: 'Liga abierta',
+  open_individual: 'Liga individual',
 }
 
 export const DEFAULT_ELO_INITIAL = 1000
 export const DEFAULT_ELO_K_FACTOR = 32
+/** Liga individual: puntos por victoria / derrota (cada jugador de la pareja los suma). */
+export const DEFAULT_POINTS_WIN = 3
+export const DEFAULT_POINTS_LOSS = 1
 
 /** Ligas: refresco frecuente (datos compartidos entre dispositivos). */
 export const LEAGUE_QUERY_STALE_TIME = 30 * 1000 // 30 segundos

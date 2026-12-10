@@ -723,6 +723,7 @@ export default function MatchDetailScreen() {
     )
     const isPersonalMatch =
       !match.tournament_id &&
+      !match.league_id &&
       match.creator_id === userId &&
       otherRegistered.length === 0 &&
       !hasOutstandingAccountInvites
@@ -853,6 +854,7 @@ export default function MatchDetailScreen() {
   const isPersonalMatch =
     matchInvitationsReady &&
     !match.tournament_id &&
+    !match.league_id &&
     isCreator &&
     otherRegistered.length === 0 &&
     !hasOutstandingAccountInvites

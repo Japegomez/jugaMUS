@@ -4,6 +4,8 @@ import { mapResultRpcError } from '@/services/results.service'
 import {
   DEFAULT_ELO_INITIAL,
   DEFAULT_ELO_K_FACTOR,
+  DEFAULT_POINTS_LOSS,
+  DEFAULT_POINTS_WIN,
   LEAGUE_FORMAT,
   LEAGUE_STATUS,
   MATCH_STATUS,
@@ -30,6 +32,10 @@ export type LeaguePairRow = Tables<'league_pairs'> & {
   player_a_display_name?: string | null
   player_b_display_name?: string | null
 }
+export type LeaguePlayerRow = Tables<'league_players'> & {
+  /** Display name of the linked account (null for guests or deleted accounts). */
+  profile_display_name?: string | null
+}
 export type LeagueChallengeRow = Tables<'league_challenges'> & {
   challenger_name?: string | null
   challenged_name?: string | null
@@ -52,6 +58,8 @@ export type LeagueInsert = Pick<
 > & {
   elo_initial?: number
   elo_k_factor?: number
+  points_win?: number
+  points_loss?: number
 }
 
 export type LeagueUpdate = Pick<
@@ -67,10 +75,14 @@ export type LeagueUpdate = Pick<
   | 'duration_target_games'
   | 'visibility'
   | 'format'
+  | 'points_win'
+  | 'points_loss'
 >
 
 export type LeagueWithPairs = LeagueRow & {
   pairs: LeaguePairRow[]
+  /** Individual leagues only (empty otherwise). */
+  players: LeaguePlayerRow[]
   organizer_display_name?: string | null
   viewer_has_full_access?: boolean
 }
@@ -104,6 +116,21 @@ export type LeagueMatchRow = {
   team_b_games: number | null
 }
 
+/** Match of an individual league (2 vs 2 chosen manually). */
+export type LeagueIndividualMatchRow = {
+  match_id: string
+  title: string
+  start_at: string
+  status: string
+  team_a_name: string | null
+  team_b_name: string | null
+  team_a_player_ids: string[]
+  team_b_player_ids: string[]
+  team_a_games: number | null
+  team_b_games: number | null
+  played_at: string | null
+}
+
 export type AddLeaguePairInput = {
   leagueId: string
   name?: string
@@ -126,7 +153,10 @@ export async function createLeague(
   password?: string
 ): Promise<LeagueRow> {
   const format = (data.format ?? LEAGUE_FORMAT.SINGLE_ROUND) as LeagueFormat
-  if (format === LEAGUE_FORMAT.OPEN_ELO && !data.end_at) {
+  if (
+    (format === LEAGUE_FORMAT.OPEN_ELO || format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) &&
+    !data.end_at
+  ) {
     throw new Error('La liga abierta requiere fecha de fin')
   }
 
@@ -145,6 +175,8 @@ export async function createLeague(
     p_location_privacy: data.location_privacy,
     p_elo_initial: data.elo_initial ?? DEFAULT_ELO_INITIAL,
     p_elo_k_factor: data.elo_k_factor ?? DEFAULT_ELO_K_FACTOR,
+    p_points_win: data.points_win ?? DEFAULT_POINTS_WIN,
+    p_points_loss: data.points_loss ?? DEFAULT_POINTS_LOSS,
   })
 
   if (error) throw new Error(mapLeagueRpcError(error.message))
@@ -188,7 +220,25 @@ export async function getLeague(id: string): Promise<LeagueWithPairs> {
       ...(leagueRow as LeagueRow),
       organizer_display_name: leagueRow.creator_profile?.display_name ?? null,
       pairs: [],
+      players: [],
       viewer_has_full_access: false,
+    }
+  }
+
+  if (leagueRow.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) {
+    // RPC (not a plain join): profiles RLS hides display names of league peers.
+    const { data: players, error: playersError } = await supabase.rpc('list_league_players', {
+      p_league_id: id,
+    })
+
+    if (playersError) throw new Error(mapLeagueRpcError(playersError.message))
+
+    return {
+      ...(leagueRow as LeagueRow),
+      organizer_display_name: leagueRow.creator_profile?.display_name ?? null,
+      pairs: [],
+      players: (players ?? []) as LeaguePlayerRow[],
+      viewer_has_full_access: true,
     }
   }
 
@@ -220,6 +270,7 @@ export async function getLeague(id: string): Promise<LeagueWithPairs> {
     ...(leagueRow as LeagueRow),
     organizer_display_name: leagueRow.creator_profile?.display_name ?? null,
     pairs: mappedPairs,
+    players: [],
     viewer_has_full_access: true,
   }
 }
@@ -313,6 +364,49 @@ export async function updateLeaguePair(input: UpdateLeaguePairInput): Promise<Le
   return data as LeaguePairRow
 }
 
+export async function addLeaguePlayer(input: {
+  leagueId: string
+  userId?: string | null
+  name?: string | null
+}): Promise<LeaguePlayerRow> {
+  const { data, error } = await supabase.rpc('add_league_player', {
+    p_league_id: input.leagueId,
+    p_user_id: input.userId ?? undefined,
+    p_name: input.name?.trim() || undefined,
+  })
+  if (error) throw new Error(mapLeagueRpcError(error.message))
+  return data as LeaguePlayerRow
+}
+
+export async function removeLeaguePlayer(playerId: string): Promise<void> {
+  const { error } = await supabase.rpc('remove_league_player', { p_player_id: playerId })
+  if (error) throw new Error(mapLeagueRpcError(error.message))
+}
+
+export async function createLeagueIndividualMatch(input: {
+  leagueId: string
+  teamA: [string, string]
+  teamB: [string, string]
+}): Promise<string> {
+  const { data, error } = await supabase.rpc('create_league_individual_match', {
+    p_league_id: input.leagueId,
+    p_team_a: input.teamA,
+    p_team_b: input.teamB,
+  })
+  if (error) throw new Error(mapLeagueRpcError(error.message))
+  return data as string
+}
+
+export async function listLeagueIndividualMatches(
+  leagueId: string
+): Promise<LeagueIndividualMatchRow[]> {
+  const { data, error } = await supabase.rpc('list_league_individual_matches', {
+    p_league_id: leagueId,
+  })
+  if (error) throw new Error(mapLeagueRpcError(error.message))
+  return (data ?? []) as LeagueIndividualMatchRow[]
+}
+
 export async function removeLeaguePair(pairId: string): Promise<void> {
   const { error } = await supabase.rpc('remove_league_pair', { p_pair_id: pairId })
   if (error) throw new Error(mapLeagueRpcError(error.message))
@@ -329,7 +423,7 @@ export async function startOpenLeague(leagueId: string): Promise<void> {
 }
 
 export async function startLeague(leagueId: string, format: string): Promise<void> {
-  if (format === LEAGUE_FORMAT.OPEN_ELO) {
+  if (format === LEAGUE_FORMAT.OPEN_ELO || format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) {
     await startOpenLeague(leagueId)
   } else {
     await generateLeagueFixtures(leagueId)
@@ -346,6 +440,41 @@ export async function listLeagueMatches(leagueId: string): Promise<LeagueMatchRo
   const { data, error } = await supabase.rpc('list_league_matches', { p_league_id: leagueId })
   if (error) throw new Error(mapLeagueRpcError(error.message))
   return (data ?? []) as LeagueMatchRow[]
+}
+
+export type LeagueResultTimelineRow = {
+  match_id: string
+  pair_a_id: string
+  pair_b_id: string
+  team_a_games: number
+  team_b_games: number
+  played_at: string
+}
+
+export async function listLeagueResultTimeline(
+  leagueId: string
+): Promise<LeagueResultTimelineRow[]> {
+  const { data, error } = await supabase.rpc('list_league_result_timeline', {
+    p_league_id: leagueId,
+  })
+  if (error) throw new Error(mapLeagueRpcError(error.message))
+  return (data ?? []) as LeagueResultTimelineRow[]
+}
+
+export type LeagueRatingEventRow = {
+  pair_id: string
+  elo_after: number
+  created_at: string
+}
+
+export async function listLeagueRatingHistory(leagueId: string): Promise<LeagueRatingEventRow[]> {
+  const { data, error } = await supabase
+    .from('league_rating_history')
+    .select('pair_id, elo_after, created_at')
+    .eq('league_id', leagueId)
+    .order('created_at', { ascending: true })
+  if (error) throw new Error(error.message)
+  return (data ?? []) as LeagueRatingEventRow[]
 }
 
 export async function listLeagueChallenges(leagueId: string): Promise<LeagueChallengeRow[]> {
@@ -547,7 +676,7 @@ export async function getUserLeaguesDashboard(userId: string): Promise<{
   upcoming: UserLeagueSummary[]
   inProgress: UserLeagueSummary[]
 }> {
-  const [createdRes, pairsRes] = await Promise.all([
+  const [createdRes, pairsRes, playersRes] = await Promise.all([
     supabase
       .from('leagues')
       .select(
@@ -561,10 +690,17 @@ export async function getUserLeaguesDashboard(userId: string): Promise<{
         `league:leagues(id, title, start_at, end_at, city, place_defined, place_text, status, format, creator_id, fixtures_generated_at)`
       )
       .or(`player_a_user_id.eq.${userId},player_b_user_id.eq.${userId}`),
+    supabase
+      .from('league_players')
+      .select(
+        `league:leagues(id, title, start_at, end_at, city, place_defined, place_text, status, format, creator_id, fixtures_generated_at)`
+      )
+      .eq('user_id', userId),
   ])
 
   if (createdRes.error) throw new Error(createdRes.error.message)
   if (pairsRes.error) throw new Error(pairsRes.error.message)
+  if (playersRes.error) throw new Error(playersRes.error.message)
 
   type LeagueBrief = Omit<UserLeagueSummary, 'isOrganizer'>
   const byId = new Map<string, UserLeagueSummary>()
@@ -573,7 +709,7 @@ export async function getUserLeaguesDashboard(userId: string): Promise<{
     byId.set(row.id, { ...row, isOrganizer: true })
   }
 
-  for (const row of pairsRes.data ?? []) {
+  for (const row of [...(pairsRes.data ?? []), ...(playersRes.data ?? [])]) {
     const l = row.league as LeagueBrief | null
     if (!l || l.status === LEAGUE_STATUS.CANCELLED) continue
     if (!byId.has(l.id)) {
@@ -590,6 +726,18 @@ export async function getUserLeaguesDashboard(userId: string): Promise<{
     .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime())
 
   return { upcoming, inProgress }
+}
+
+export function displayLeaguePlayerName(player: LeaguePlayerRow): string {
+  return player.profile_display_name ?? player.display_name ?? 'Usuario eliminado'
+}
+
+export function findUserLeaguePlayerId(
+  players: LeaguePlayerRow[],
+  userId: string | undefined
+): string | null {
+  if (!userId) return null
+  return players.find((p) => p.user_id === userId)?.id ?? null
 }
 
 export function isLeaguePairComplete(pair: LeaguePairRow): boolean {
@@ -712,6 +860,34 @@ function mapLeagueRpcError(message: string): string {
   if (message.includes('cannot_challenge_self')) return 'No puedes desafiar a tu propia pareja'
   if (message.includes('not_in_league_pair')) {
     return 'Debes pertenecer a una pareja de la liga para desafiar'
+  }
+  if (message.includes('need_at_least_four_players')) {
+    return 'Se necesitan al menos 4 jugadores para iniciar la liga'
+  }
+  if (message.includes('not_individual_league')) return 'Esta liga no es individual'
+  if (message.includes('already_in_league')) return 'Ya estás inscrito en esta liga'
+  if (message.includes('name_taken')) return 'Ya hay un jugador con ese nombre'
+  if (message.includes('name_too_long')) return 'El nombre es demasiado largo (máx. 60)'
+  if (message.includes('invalid_player')) return 'Indica una cuenta o un nombre, no ambos'
+  if (message.includes('player_has_matches')) {
+    return 'No se puede eliminar a un jugador que ya tiene partidos'
+  }
+  if (message.includes('player_not_found')) return 'El jugador ya no existe'
+  if (message.includes('need_two_players_per_team')) {
+    return 'Cada equipo necesita exactamente 2 jugadores'
+  }
+  if (message.includes('duplicate_players')) return 'Un jugador no puede estar dos veces'
+  if (message.includes('player_not_in_league')) return 'Algún jugador no pertenece a la liga'
+  if (message.includes('must_play_in_match'))
+    return 'Solo puedes registrar partidos en los que juegas'
+  if (message.includes('each_team_needs_account')) {
+    return 'Cada equipo necesita al menos un jugador con cuenta para validar el resultado'
+  }
+  if (message.includes('points_locked')) {
+    return 'Los puntos no se pueden cambiar una vez iniciada la liga'
+  }
+  if (message.includes('invalid_points')) {
+    return 'Puntos no válidos (0–20; la victoria no puede valer menos que la derrota)'
   }
   if (message.includes('forbidden')) return 'No tienes permiso para esta acción'
   if (message.includes('wrong_password')) return 'Contraseña incorrecta'

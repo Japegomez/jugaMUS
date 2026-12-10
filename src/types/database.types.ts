@@ -797,6 +797,39 @@ export type Database = {
           },
         ]
       }
+      league_match_players: {
+        Row: {
+          league_player_id: string
+          match_id: string
+          team: string
+        }
+        Insert: {
+          league_player_id: string
+          match_id: string
+          team: string
+        }
+        Update: {
+          league_player_id?: string
+          match_id?: string
+          team?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'league_match_players_league_player_id_fkey'
+            columns: ['league_player_id']
+            isOneToOne: false
+            referencedRelation: 'league_players'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'league_match_players_match_id_fkey'
+            columns: ['match_id']
+            isOneToOne: false
+            referencedRelation: 'matches'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       league_pairs: {
         Row: {
           created_at: string
@@ -900,6 +933,58 @@ export type Database = {
           },
         ]
       }
+      league_players: {
+        Row: {
+          created_at: string
+          created_by_user_id: string | null
+          display_name: string | null
+          id: string
+          joined_at: string
+          league_id: string
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by_user_id?: string | null
+          display_name?: string | null
+          id?: string
+          joined_at?: string
+          league_id: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by_user_id?: string | null
+          display_name?: string | null
+          id?: string
+          joined_at?: string
+          league_id?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'league_players_created_by_user_id_fkey'
+            columns: ['created_by_user_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'league_players_league_id_fkey'
+            columns: ['league_id']
+            isOneToOne: false
+            referencedRelation: 'leagues'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'league_players_user_id_fkey'
+            columns: ['user_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       league_rating_history: {
         Row: {
           created_at: string
@@ -965,6 +1050,8 @@ export type Database = {
           notes: string | null
           place_defined: boolean
           place_text: string | null
+          points_loss: number
+          points_win: number
           start_at: string
           status: string
           title: string
@@ -987,6 +1074,8 @@ export type Database = {
           notes?: string | null
           place_defined?: boolean
           place_text?: string | null
+          points_loss?: number
+          points_win?: number
           start_at: string
           status?: string
           title: string
@@ -1009,6 +1098,8 @@ export type Database = {
           notes?: string | null
           place_defined?: boolean
           place_text?: string | null
+          points_loss?: number
+          points_win?: number
           start_at?: string
           status?: string
           title?: string
@@ -1349,6 +1440,24 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      add_league_player: {
+        Args: { p_league_id: string; p_name?: string; p_user_id?: string }
+        Returns: {
+          created_at: string
+          created_by_user_id: string | null
+          display_name: string | null
+          id: string
+          joined_at: string
+          league_id: string
+          user_id: string | null
+        }
+        SetofOptions: {
+          from: '*'
+          to: 'league_players'
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       add_league_pair: {
         Args: {
           p_league_id: string
@@ -1538,6 +1647,8 @@ export type Database = {
           p_notes?: string
           p_place_defined?: boolean
           p_place_text?: string
+          p_points_loss?: number
+          p_points_win?: number
           p_start_at: string
           p_title: string
           p_visibility?: string
@@ -1558,6 +1669,8 @@ export type Database = {
           notes: string | null
           place_defined: boolean
           place_text: string | null
+          points_loss: number
+          points_win: number
           start_at: string
           status: string
           title: string
@@ -1570,6 +1683,15 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      create_league_individual_match: {
+        Args: {
+          p_league_id: string
+          p_start_at?: string
+          p_team_a: string[]
+          p_team_b: string[]
+        }
+        Returns: string
       }
       create_league_challenge: {
         Args: { p_challenged_pair_id: string; p_league_id: string }
@@ -1623,6 +1745,35 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      list_league_individual_matches: {
+        Args: { p_league_id: string }
+        Returns: {
+          match_id: string
+          played_at: string | null
+          start_at: string
+          status: string
+          team_a_games: number | null
+          team_a_name: string | null
+          team_a_player_ids: string[]
+          team_b_games: number | null
+          team_b_name: string | null
+          team_b_player_ids: string[]
+          title: string
+        }[]
+      }
+      list_league_players: {
+        Args: { p_league_id: string }
+        Returns: {
+          created_at: string
+          created_by_user_id: string | null
+          display_name: string | null
+          id: string
+          joined_at: string
+          league_id: string
+          profile_display_name: string | null
+          user_id: string | null
+        }[]
+      }
       list_league_matches: {
         Args: { p_league_id: string }
         Returns: {
@@ -1638,6 +1789,17 @@ export type Database = {
           team_a_games: number | null
           team_b_games: number | null
           title: string
+        }[]
+      }
+      list_league_result_timeline: {
+        Args: { p_league_id: string }
+        Returns: {
+          match_id: string
+          pair_a_id: string
+          pair_b_id: string
+          played_at: string
+          team_a_games: number
+          team_b_games: number
         }[]
       }
       list_league_standings: {
@@ -1682,6 +1844,7 @@ export type Database = {
         }
       }
       remove_league_pair: { Args: { p_pair_id: string }; Returns: undefined }
+      remove_league_player: { Args: { p_player_id: string }; Returns: undefined }
       set_league_password: {
         Args: { p_league_id: string; p_password: string }
         Returns: undefined

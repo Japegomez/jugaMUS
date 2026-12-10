@@ -22,7 +22,11 @@ import { ChallengeModal } from '@/components/leagues/ChallengeModal'
 import { EditLeaguePairModal } from '@/components/leagues/EditLeaguePairModal'
 import { EloRanking } from '@/components/leagues/EloRanking'
 import { LeaguePairCard } from '@/components/leagues/LeaguePairCard'
+import { LeagueTrajectoryChart } from '@/components/leagues/LeagueTrajectoryChart'
 import { StandingsTable } from '@/components/leagues/StandingsTable'
+import { AddLeaguePlayerModal } from '@/components/leagues/AddLeaguePlayerModal'
+import { CreateIndividualMatchModal } from '@/components/leagues/CreateIndividualMatchModal'
+import { IndividualStandingsTable } from '@/components/leagues/IndividualStandingsTable'
 import { AddPairButton } from '@/components/ui/AddPairButton'
 import { Button } from '@/components/ui/Button'
 import { ShareInviteButton } from '@/components/ShareInviteButton'
@@ -33,31 +37,42 @@ import { useAuthStore } from '@/hooks/useAuth'
 import {
   useAcceptLeagueChallenge,
   useAddLeaguePair,
+  useAddLeaguePlayer,
   useCancelLeague,
   useCreateLeagueChallenge,
+  useCreateLeagueIndividualMatch,
   useGrantLeaguePasswordAccess,
   useJoinLeaguePair,
   useLeague,
   useLeagueChallenges,
+  useLeagueIndividualStandings,
   useLeagueMatches,
+  useLeagueRankingHistory,
   useLeagueStandings,
   useRejectLeagueChallenge,
   useRemoveLeaguePair,
+  useRemoveLeaguePlayer,
   useStartLeague,
   useUpdateLeaguePair,
 } from '@/hooks/useLeagues'
 import {
   canEditLeaguePair,
   canJoinLeaguePair,
+  displayLeaguePlayerName,
   findUserLeaguePairId,
+  findUserLeaguePlayerId,
   isLeaguePairComplete,
   userIsInLeaguePair,
+  type LeagueIndividualMatchRow,
   type LeagueMatchRow,
   type LeaguePairRow,
+  type LeaguePlayerRow,
 } from '@/services/leagues.service'
 import { confirmAlert, showAlert } from '@/utils/alert'
 import {
+  isIndividualFormat,
   isOpenEloFormat,
+  isOpenFormat,
   isRoundRobinFormat,
   leagueFormatDisplay,
   leagueStatusDisplay,
@@ -93,6 +108,54 @@ function LeagueMatchCard({ match, onPress }: { match: LeagueMatchRow; onPress: (
         {score ? ` · ${score}` : ''}
       </Text>
     </Pressable>
+  )
+}
+
+function individualMatchToRow(m: LeagueIndividualMatchRow): LeagueMatchRow {
+  return {
+    match_id: m.match_id,
+    title: m.title,
+    start_at: m.start_at,
+    status: m.status,
+    pair_a_id: null,
+    pair_a_name: m.team_a_name,
+    pair_b_id: null,
+    pair_b_name: m.team_b_name,
+    round_number: null,
+    is_second_leg: false,
+    team_a_games: m.team_a_games,
+    team_b_games: m.team_b_games,
+  }
+}
+
+function LeaguePlayerCard({
+  player,
+  isSelf,
+  onRemove,
+}: {
+  player: LeaguePlayerRow
+  isSelf: boolean
+  onRemove?: () => void
+}) {
+  return (
+    <View style={s.playerCard}>
+      <View style={{ flex: 1 }}>
+        <Text style={s.playerName}>
+          {displayLeaguePlayerName(player)}
+          {isSelf ? ' (tú)' : ''}
+        </Text>
+        <Text style={s.playerMeta}>{player.user_id ? 'Con cuenta' : 'Invitado'}</Text>
+      </View>
+      {onRemove ? (
+        <Pressable
+          onPress={onRemove}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Quitar a ${displayLeaguePlayerName(player)}`}>
+          <Text style={s.playerRemove}>Quitar</Text>
+        </Pressable>
+      ) : null}
+    </View>
   )
 }
 
@@ -178,6 +241,8 @@ export default function LeagueDetailScreen() {
 
   const [tab, setTab] = useState<TabKey>('pairs')
   const [pairModalOpen, setPairModalOpen] = useState(false)
+  const [playerModalOpen, setPlayerModalOpen] = useState(false)
+  const [individualMatchModalOpen, setIndividualMatchModalOpen] = useState(false)
   const [editingPair, setEditingPair] = useState<LeaguePairRow | null>(null)
   const [challengeModalOpen, setChallengeModalOpen] = useState(false)
   const [passwordModalDismissed, setPasswordModalDismissed] = useState(false)
@@ -193,15 +258,22 @@ export default function LeagueDetailScreen() {
   const passwordModalVisible = needsPassword && !passwordModalDismissed
   const fullAccess = !needsPassword
 
-  const standingsQ = useLeagueStandings(id, fullAccess)
-  const matchesQ = useLeagueMatches(id, fullAccess)
+  const isIndividual = Boolean(league && isIndividualFormat(league.format))
+  const standingsQ = useLeagueStandings(id, fullAccess && !isIndividual)
+  const matchesQ = useLeagueMatches(id, fullAccess && !isIndividual)
+  const individualQ = useLeagueIndividualStandings(league, fullAccess)
   const challengesQ = useLeagueChallenges(
     id,
     fullAccess && Boolean(league && isOpenEloFormat(league.format))
   )
 
+  const rankingHistoryQ = useLeagueRankingHistory(league, fullAccess)
+
   const grantAccess = useGrantLeaguePasswordAccess()
   const addPair = useAddLeaguePair()
+  const addPlayer = useAddLeaguePlayer()
+  const removePlayer = useRemoveLeaguePlayer()
+  const createIndividualMatch = useCreateLeagueIndividualMatch()
   const joinPair = useJoinLeaguePair()
   const updatePair = useUpdateLeaguePair()
   const removePair = useRemoveLeaguePair()
@@ -216,9 +288,13 @@ export default function LeagueDetailScreen() {
       setNowMs(Date.now())
       void refetchLeague()
       if (fullAccess) {
-        void standingsQ.refetch()
-        void matchesQ.refetch()
+        if (!isIndividual) {
+          void standingsQ.refetch()
+          void matchesQ.refetch()
+        }
         void challengesQ.refetch()
+        void rankingHistoryQ.refetch()
+        void individualQ.refetch()
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch on focus only
     }, [fullAccess, id, refetchLeague])
@@ -248,17 +324,30 @@ export default function LeagueDetailScreen() {
   const acceptingPairs = inRegistration || inProgress
   const userPairId = userId ? findUserLeaguePairId(league.pairs, userId) : null
   const completePairs = league.pairs.filter(isLeaguePairComplete)
-  const canStart = isCreator && inRegistration && completePairs.length >= 2
+  const userPlayerId = findUserLeaguePlayerId(league.players, userId)
+  const canStart =
+    isCreator &&
+    inRegistration &&
+    (isIndividual ? league.players.length >= 4 : completePairs.length >= 2)
   const openEnded = Boolean(
-    isOpenEloFormat(league.format) && league.end_at && new Date(league.end_at).getTime() > nowMs
+    isOpenFormat(league.format) && league.end_at && new Date(league.end_at).getTime() > nowMs
   )
+  const canRegisterIndividualMatch =
+    isIndividual && inProgress && openEnded && (isCreator || Boolean(userPlayerId))
+  const canJoinAsPlayer =
+    isIndividual && acceptingPairs && openEnded && !userPlayerId && Boolean(userId)
+  const matchRows: LeagueMatchRow[] = isIndividual
+    ? individualQ.matches.map(individualMatchToRow)
+    : (matchesQ.data ?? [])
 
   const refreshAll = async () => {
     await refetchLeague()
     if (fullAccess) {
       await Promise.all([
-        standingsQ.refetch(),
-        matchesQ.refetch(),
+        isIndividual ? Promise.resolve() : standingsQ.refetch(),
+        isIndividual ? Promise.resolve() : matchesQ.refetch(),
+        individualQ.refetch(),
+        rankingHistoryQ.refetch(),
         isOpenEloFormat(league.format) ? challengesQ.refetch() : Promise.resolve(),
       ])
     }
@@ -290,7 +379,9 @@ export default function LeagueDetailScreen() {
       'Iniciar liga',
       isRoundRobinFormat(league.format)
         ? 'Se generarán todos los enfrentamientos. Podrás seguir añadiendo parejas (jugarán catch-up). ¿Continuar?'
-        : 'La liga abierta empezará y las parejas podrán desafiarse hasta la fecha de fin. ¿Continuar?'
+        : isIndividual
+          ? 'La liga individual empezará y se podrán registrar partidos hasta la fecha de fin. Podrás seguir añadiendo jugadores. ¿Continuar?'
+          : 'La liga abierta empezará y las parejas podrán desafiarse hasta la fecha de fin. ¿Continuar?'
     )
     if (!ok) return
     try {
@@ -323,6 +414,7 @@ export default function LeagueDetailScreen() {
               isRefetchingLeague ||
               standingsQ.isRefetching ||
               matchesQ.isRefetching ||
+              individualQ.isRefetching ||
               challengesQ.isRefetching
             }
             onRefresh={() => void refreshAll()}
@@ -339,8 +431,14 @@ export default function LeagueDetailScreen() {
           {formatCityAndPlace(league.city, league.place_defined, league.place_text)}
         </Text>
         <Text style={s.meta}>Inicio: {formatDisplay(league.start_at)}</Text>
-        {isOpenEloFormat(league.format) && league.end_at ? (
+        {isOpenFormat(league.format) && league.end_at ? (
           <Text style={s.meta}>Fin: {formatDisplay(league.end_at)}</Text>
+        ) : null}
+        {isIndividual ? (
+          <Text style={s.meta}>
+            Victoria {league.points_win} pts · Derrota {league.points_loss} pts (cada jugador de la
+            pareja)
+          </Text>
         ) : null}
         {league.organizer_display_name ? (
           <Text style={s.meta}>Organiza: {league.organizer_display_name}</Text>
@@ -362,7 +460,7 @@ export default function LeagueDetailScreen() {
             <View style={s.tabs}>
               {(
                 [
-                  ['pairs', 'Parejas'],
+                  ['pairs', isIndividual ? 'Jugadores' : 'Parejas'],
                   ['standings', isOpenEloFormat(league.format) ? 'Elo' : 'Clasificación'],
                   ['matches', 'Partidos'],
                 ] as const
@@ -378,7 +476,78 @@ export default function LeagueDetailScreen() {
               ))}
             </View>
 
-            {tab === 'pairs' ? (
+            {tab === 'pairs' && isIndividual ? (
+              <View>
+                {league.players.length === 0 ? (
+                  <Text style={s.empty}>Aún no hay jugadores</Text>
+                ) : null}
+                {league.players.map((player) => (
+                  <LeaguePlayerCard
+                    key={player.id}
+                    player={player}
+                    isSelf={Boolean(userId && player.user_id === userId)}
+                    onRemove={
+                      isCreator && acceptingPairs
+                        ? () =>
+                            void (async () => {
+                              const ok = await confirmAlert(
+                                'Quitar jugador',
+                                `¿Quitar a ${displayLeaguePlayerName(player)} de la liga?`
+                              )
+                              if (!ok) return
+                              try {
+                                await removePlayer.mutateAsync({
+                                  playerId: player.id,
+                                  leagueId: id,
+                                })
+                              } catch (err) {
+                                showAlert(
+                                  'Error',
+                                  err instanceof Error ? err.message : 'No se pudo quitar'
+                                )
+                              }
+                            })()
+                        : undefined
+                    }
+                  />
+                ))}
+                {canJoinAsPlayer ? (
+                  <Button
+                    title="Apuntarme a la liga"
+                    onPress={() =>
+                      void addPlayer
+                        .mutateAsync({ leagueId: id, userId })
+                        .catch((err) =>
+                          showAlert(
+                            'Error',
+                            err instanceof Error ? err.message : 'No se pudo apuntar'
+                          )
+                        )
+                    }
+                    loading={addPlayer.isPending}
+                    style={{ marginTop: 8 }}
+                  />
+                ) : null}
+                {isCreator && acceptingPairs && openEnded ? (
+                  <Button
+                    title="Añadir jugador sin cuenta"
+                    variant="outline"
+                    onPress={() => setPlayerModalOpen(true)}
+                    style={{ marginTop: 8 }}
+                  />
+                ) : null}
+                {canRegisterIndividualMatch ? (
+                  <Button
+                    title="Registrar partido"
+                    onPress={() => setIndividualMatchModalOpen(true)}
+                    disabled={league.players.length < 4}
+                    style={{ marginTop: 8 }}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+
+            {tab === 'pairs' && !isIndividual ? (
               <View>
                 {league.pairs.map((pair) => {
                   const join = canJoinLeaguePair(pair, userId, league.pairs, league.status)
@@ -487,17 +656,43 @@ export default function LeagueDetailScreen() {
 
             {tab === 'standings' ? (
               <View>
-                {isOpenEloFormat(league.format) ? (
-                  <EloRanking rows={standingsQ.data ?? []} />
+                {isIndividual && individualQ.isError ? (
+                  <View>
+                    <Text style={s.empty}>No se pudo cargar la clasificación</Text>
+                    <Button
+                      title="Reintentar"
+                      variant="outline"
+                      onPress={() => void individualQ.refetch()}
+                    />
+                  </View>
+                ) : isIndividual ? (
+                  <IndividualStandingsTable
+                    rows={individualQ.rows}
+                    deltas={rankingHistoryQ.history?.deltas}
+                  />
+                ) : isOpenEloFormat(league.format) ? (
+                  <EloRanking
+                    rows={standingsQ.data ?? []}
+                    deltas={rankingHistoryQ.history?.deltas}
+                  />
                 ) : (
-                  <StandingsTable rows={standingsQ.data ?? []} />
+                  <StandingsTable
+                    rows={standingsQ.data ?? []}
+                    deltas={rankingHistoryQ.history?.deltas}
+                  />
                 )}
+                {rankingHistoryQ.history && rankingHistoryQ.history.weeks.length > 0 ? (
+                  <LeagueTrajectoryChart
+                    history={rankingHistoryQ.history}
+                    entityLabel={isIndividual ? 'jugadores' : 'parejas'}
+                  />
+                ) : null}
               </View>
             ) : null}
 
             {tab === 'matches' ? (
               <MatchesByRound
-                matches={matchesQ.data ?? []}
+                matches={matchRows}
                 inRegistration={inRegistration}
                 onMatchPress={(matchId) => router.push(`/(tabs)/matches/${matchId}` as Href)}
               />
@@ -552,6 +747,26 @@ export default function LeagueDetailScreen() {
         loading={addPair.isPending}
         defaultSelfSlot={userId && userIsInLeaguePair(league.pairs, userId) ? null : 'a'}
         selfJoinDisabled={Boolean(userId && userIsInLeaguePair(league.pairs, userId))}
+      />
+
+      <AddLeaguePlayerModal
+        visible={playerModalOpen}
+        onClose={() => setPlayerModalOpen(false)}
+        loading={addPlayer.isPending}
+        onSubmit={async (name) => {
+          await addPlayer.mutateAsync({ leagueId: id, name })
+        }}
+      />
+
+      <CreateIndividualMatchModal
+        visible={individualMatchModalOpen}
+        onClose={() => setIndividualMatchModalOpen(false)}
+        players={league.players}
+        loading={createIndividualMatch.isPending}
+        onSubmit={async (teamA, teamB) => {
+          await createIndividualMatch.mutateAsync({ leagueId: id, teamA, teamB })
+          setTab('matches')
+        }}
       />
 
       <EditLeaguePairModal
@@ -651,6 +866,20 @@ const s = StyleSheet.create({
     marginBottom: 8,
     marginTop: 8,
   },
+  playerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 12,
+    marginBottom: 8,
+    gap: 8,
+  },
+  playerName: { fontSize: 15, fontFamily: Fonts.semiBold, color: Colors.textPrimary },
+  playerMeta: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  playerRemove: { fontSize: 13, fontFamily: Fonts.semiBold, color: Colors.danger, padding: 4 },
   roundGroup: { marginTop: 12 },
   roundLabel: {
     fontSize: 13,

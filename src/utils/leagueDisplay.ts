@@ -41,3 +41,12 @@ export function isRoundRobinFormat(format: string): boolean {
 export function isOpenEloFormat(format: string): boolean {
   return format === LEAGUE_FORMAT.OPEN_ELO
 }
+
+export function isIndividualFormat(format: string): boolean {
+  return format === LEAGUE_FORMAT.OPEN_INDIVIDUAL
+}
+
+/** Open formats: no fixtures, mandatory end date, finish only when the end date passes. */
+export function isOpenFormat(format: string): boolean {
+  return isOpenEloFormat(format) || isIndividualFormat(format)
+}
