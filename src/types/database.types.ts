@@ -1761,6 +1761,19 @@ export type Database = {
           title: string
         }[]
       }
+      list_league_players: {
+        Args: { p_league_id: string }
+        Returns: {
+          created_at: string
+          created_by_user_id: string | null
+          display_name: string | null
+          id: string
+          joined_at: string
+          league_id: string
+          profile_display_name: string | null
+          user_id: string | null
+        }[]
+      }
       list_league_matches: {
         Args: { p_league_id: string }
         Returns: {

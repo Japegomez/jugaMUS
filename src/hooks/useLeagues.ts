@@ -252,6 +252,8 @@ export function useLeagueIndividualStandings(league: LeagueWithPairs | undefined
     rows,
     matches: matchesQ.data ?? [],
     isLoading: matchesQ.isLoading,
+    /** True when the results could not be loaded: do not show a ranking computed without them. */
+    isError: matchesQ.isError && !matchesQ.data,
     isRefetching: matchesQ.isRefetching,
     /** No-op unless this is an individual league the viewer can read. */
     refetch: async () => {

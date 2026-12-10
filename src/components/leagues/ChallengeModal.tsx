@@ -3,10 +3,7 @@ import { Modal, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-na
 
 import { Button } from '@/components/ui/Button'
 import { ScrollableModalBody } from '@/components/ui/ScrollableModalBody'
-import {
-  displayLeaguePairName,
-  type LeaguePairRow,
-} from '@/services/leagues.service'
+import { displayLeaguePairName, type LeaguePairRow } from '@/services/leagues.service'
 import { Colors } from '@/theme/colors'
 import { Fonts } from '@/theme/typography'
 

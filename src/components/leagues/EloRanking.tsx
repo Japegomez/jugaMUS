@@ -17,7 +17,7 @@ export function EloRanking({ rows, emptyLabel = 'Sin clasificados aún', deltas 
   const sorted = [...rows].sort((a, b) => {
     if (b.current_elo !== a.current_elo) return b.current_elo - a.current_elo
     if (b.wins !== a.wins) return b.wins - a.wins
-    return a.pair_name.localeCompare(b.pair_name)
+    return a.pair_name.localeCompare(b.pair_name) || a.pair_id.localeCompare(b.pair_id)
   })
 
   if (sorted.length === 0) {

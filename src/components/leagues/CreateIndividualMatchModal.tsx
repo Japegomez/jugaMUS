@@ -23,15 +23,21 @@ export function CreateIndividualMatchModal({
   loading,
   onSubmit,
 }: CreateIndividualMatchModalProps) {
-  const [assignment, setAssignment] = useState<Record<string, Team>>({})
+  const [rawAssignment, setAssignment] = useState<Record<string, Team>>({})
   const [error, setError] = useState<string | null>(null)
+
+  // Ignore players that were removed from the league while the modal was open.
+  const assignment = Object.fromEntries(
+    Object.entries(rawAssignment).filter(([id]) => players.some((p) => p.id === id))
+  ) as Record<string, Team>
 
   const teamA = players.filter((p) => assignment[p.id] === 'A').map((p) => p.id)
   const teamB = players.filter((p) => assignment[p.id] === 'B').map((p) => p.id)
   const ready = teamA.length === 2 && teamB.length === 2
 
   const toggle = (playerId: string) => {
-    setAssignment((prev) => {
+    setAssignment(() => {
+      const prev = assignment
       const counts = {
         A: Object.entries(prev).filter(([id, t]) => t === 'A' && id !== playerId).length,
         B: Object.entries(prev).filter(([id, t]) => t === 'B' && id !== playerId).length,

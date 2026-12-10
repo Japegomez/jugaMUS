@@ -656,7 +656,16 @@ export default function LeagueDetailScreen() {
 
             {tab === 'standings' ? (
               <View>
-                {isIndividual ? (
+                {isIndividual && individualQ.isError ? (
+                  <View>
+                    <Text style={s.empty}>No se pudo cargar la clasificación</Text>
+                    <Button
+                      title="Reintentar"
+                      variant="outline"
+                      onPress={() => void individualQ.refetch()}
+                    />
+                  </View>
+                ) : isIndividual ? (
                   <IndividualStandingsTable
                     rows={individualQ.rows}
                     deltas={rankingHistoryQ.history?.deltas}

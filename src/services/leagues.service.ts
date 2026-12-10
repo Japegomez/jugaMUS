@@ -226,29 +226,18 @@ export async function getLeague(id: string): Promise<LeagueWithPairs> {
   }
 
   if (leagueRow.format === LEAGUE_FORMAT.OPEN_INDIVIDUAL) {
-    const { data: players, error: playersError } = await supabase
-      .from('league_players')
-      .select(
-        `*,
-        profile:profiles!league_players_user_id_fkey(display_name)`
-      )
-      .eq('league_id', id)
-      .order('joined_at', { ascending: true })
-      .order('id', { ascending: true })
+    // RPC (not a plain join): profiles RLS hides display names of league peers.
+    const { data: players, error: playersError } = await supabase.rpc('list_league_players', {
+      p_league_id: id,
+    })
 
-    if (playersError) throw new Error(playersError.message)
+    if (playersError) throw new Error(mapLeagueRpcError(playersError.message))
 
     return {
       ...(leagueRow as LeagueRow),
       organizer_display_name: leagueRow.creator_profile?.display_name ?? null,
       pairs: [],
-      players: (players ?? []).map((row) => {
-        const r = row as Tables<'league_players'> & {
-          profile?: { display_name: string } | null
-        }
-        const { profile, ...player } = r
-        return { ...player, profile_display_name: profile?.display_name ?? null }
-      }),
+      players: (players ?? []) as LeaguePlayerRow[],
       viewer_has_full_access: true,
     }
   }
@@ -893,6 +882,9 @@ function mapLeagueRpcError(message: string): string {
     return 'Solo puedes registrar partidos en los que juegas'
   if (message.includes('each_team_needs_account')) {
     return 'Cada equipo necesita al menos un jugador con cuenta para validar el resultado'
+  }
+  if (message.includes('points_locked')) {
+    return 'Los puntos no se pueden cambiar una vez iniciada la liga'
   }
   if (message.includes('invalid_points')) {
     return 'Puntos no válidos (0–20; la victoria no puede valer menos que la derrota)'
