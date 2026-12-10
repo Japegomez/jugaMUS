@@ -192,6 +192,9 @@ jobs:
     name: EAS Submit — App Store Connect
     runs-on: ubuntu-latest
     needs: [build-ios]
+    # `eas submit` waits for the submission to finish; a stuck one hung ~25 min before being
+    # cancelled. Fail fast so the release can be retried instead of blocking the pipeline.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 
