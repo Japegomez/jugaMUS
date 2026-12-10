@@ -594,6 +594,16 @@ Las notificaciones push **no** funcionan en Expo Go; hace falta un build con cre
 - [x] `npm-audit-ci.mjs`: allowlist por GHSA (`image-size`, `minimatch` `GHSA-g3hv-75wg-m249`, `glob` `GHSA-3g3m-2fjr-6pw4`); un GHSA nuevo en esos paquetes sigue bloqueando CI
 - [x] Versión app → **1.8.2** (`app.json`, `package.json`)
 
+### Ligas — tendencia e individual (dic. 2026)
+
+- [x] Indicador de puestos ▲/▼ + gráfico de trayectoria semanal (top 10) en round-robin, open Elo e individual — mig. `127` / PR #199
+- [x] Liga individual (`open_individual`): jugadores, partidos 2 vs 2 manuales, ranking por puntos 3/1 configurable — mig. `128` / PR #200
+- [x] Security: un miembro no puede fabricar partidos (debe jugar y cada equipo necesita una cuenta que valide) — mig. `129`
+- [x] Hardening tras review: puntos congelados tras `registration`, locks en baja/creación de partido, cron cancela partidos abiertos tras la gracia, RPC `list_league_players` — mig. `130`
+- [x] Docs: `REQUIREMENTS` / `TASKS` / `README` alineados con formatos individual + tendencia (CA_LEAGUE6–7, open Elo `end_at` obligatorio)
+- [ ] Pendiente: anonimizar nombres copiados en `matches` (equipos/plazas) al borrar cuenta de jugador de liga individual
+- [ ] Pendiente: Elo histórico no refleja correcciones de marcador ni victorias auto-confirmadas (open Elo)
+
 ---
 
 ## UI — Rediseño Ultra Limpio (may. 2026)
