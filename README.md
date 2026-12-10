@@ -69,7 +69,7 @@ Fase 1 ──► Core          Autenticación · Perfil · Partidas · Descubrir
     Fase 3 ──► Administración Panel de moderación · Analíticas · Auditoría
     Fase 4 ──► Torneos       Cuadros eliminatorios · Parejas · Sincronización en tiempo real
     Fase 5 ──► Marcador      Conteo en vivo local · Acceso sin registro
-    Fase 6 ──► Ligas y stats Ligas round-robin / Elo · Estadísticas · Logros · Clasificación
+    Fase 6 ──► Ligas y stats Ligas round-robin / Elo / individual · Tendencia · Estadísticas · Logros · Clasificación
 ```
 
 ---
@@ -214,8 +214,10 @@ La aplicación sigue una **arquitectura cliente-servidor** con separación clara
 ### 🏅 Ligas
 
 - Formatos **round-robin** (ida o ida y vuelta) con jornadas y clasificación
-- Formato **open Elo** con retos entre parejas y ranking Elo de pareja
-- Parejas mixtas, visibilidad pública o privada con contraseña
+- Formato **open Elo** con retos entre parejas, ranking Elo de pareja y fecha de fin obligatoria
+- Formato **individual** (`open_individual`): ranking por jugador, partidos 2 vs 2 manuales y parejas rotativas
+- Indicador de puestos ▲/▼ y **gráfico de trayectoria semanal** en todos los formatos
+- Parejas o jugadores mixtos (cuentas + invitados), visibilidad pública o privada con contraseña
 - Partidos de liga integrados en el mismo ciclo de resultados y marcador
 
 ### 📊 Estadísticas y clasificación
