@@ -1640,6 +1640,17 @@ export type Database = {
           title: string
         }[]
       }
+      list_league_result_timeline: {
+        Args: { p_league_id: string }
+        Returns: {
+          match_id: string
+          pair_a_id: string
+          pair_b_id: string
+          played_at: string
+          team_a_games: number
+          team_b_games: number
+        }[]
+      }
       list_league_standings: {
         Args: { p_league_id: string }
         Returns: {

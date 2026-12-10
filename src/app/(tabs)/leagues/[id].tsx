@@ -22,6 +22,7 @@ import { ChallengeModal } from '@/components/leagues/ChallengeModal'
 import { EditLeaguePairModal } from '@/components/leagues/EditLeaguePairModal'
 import { EloRanking } from '@/components/leagues/EloRanking'
 import { LeaguePairCard } from '@/components/leagues/LeaguePairCard'
+import { LeagueTrajectoryChart } from '@/components/leagues/LeagueTrajectoryChart'
 import { StandingsTable } from '@/components/leagues/StandingsTable'
 import { AddPairButton } from '@/components/ui/AddPairButton'
 import { Button } from '@/components/ui/Button'
@@ -40,6 +41,7 @@ import {
   useLeague,
   useLeagueChallenges,
   useLeagueMatches,
+  useLeagueRankingHistory,
   useLeagueStandings,
   useRejectLeagueChallenge,
   useRemoveLeaguePair,
@@ -200,6 +202,8 @@ export default function LeagueDetailScreen() {
     fullAccess && Boolean(league && isOpenEloFormat(league.format))
   )
 
+  const rankingHistoryQ = useLeagueRankingHistory(league, fullAccess)
+
   const grantAccess = useGrantLeaguePasswordAccess()
   const addPair = useAddLeaguePair()
   const joinPair = useJoinLeaguePair()
@@ -219,6 +223,7 @@ export default function LeagueDetailScreen() {
         void standingsQ.refetch()
         void matchesQ.refetch()
         void challengesQ.refetch()
+        void rankingHistoryQ.refetch()
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch on focus only
     }, [fullAccess, id, refetchLeague])
@@ -259,6 +264,7 @@ export default function LeagueDetailScreen() {
       await Promise.all([
         standingsQ.refetch(),
         matchesQ.refetch(),
+        rankingHistoryQ.refetch(),
         isOpenEloFormat(league.format) ? challengesQ.refetch() : Promise.resolve(),
       ])
     }
@@ -488,10 +494,19 @@ export default function LeagueDetailScreen() {
             {tab === 'standings' ? (
               <View>
                 {isOpenEloFormat(league.format) ? (
-                  <EloRanking rows={standingsQ.data ?? []} />
+                  <EloRanking
+                    rows={standingsQ.data ?? []}
+                    deltas={rankingHistoryQ.history?.deltas}
+                  />
                 ) : (
-                  <StandingsTable rows={standingsQ.data ?? []} />
+                  <StandingsTable
+                    rows={standingsQ.data ?? []}
+                    deltas={rankingHistoryQ.history?.deltas}
+                  />
                 )}
+                {rankingHistoryQ.history && rankingHistoryQ.history.weeks.length > 0 ? (
+                  <LeagueTrajectoryChart history={rankingHistoryQ.history} />
+                ) : null}
               </View>
             ) : null}
 

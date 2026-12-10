@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
 
+import { RankDelta } from '@/components/leagues/RankDelta'
 import type { LeagueStandingRow } from '@/services/leagues.service'
 import { Colors } from '@/theme/colors'
 import { Fonts } from '@/theme/typography'
@@ -7,6 +8,8 @@ import { Fonts } from '@/theme/typography'
 type StandingsTableProps = {
   rows: LeagueStandingRow[]
   emptyLabel?: string
+  /** Weekly position change per pair id (see useLeagueRankingHistory). */
+  deltas?: Record<string, number | null>
 }
 
 const STAT_COLUMNS = ['PJ', 'PG', 'PP'] as const
@@ -14,6 +17,7 @@ const STAT_COLUMNS = ['PJ', 'PG', 'PP'] as const
 export function StandingsTable({
   rows,
   emptyLabel = 'Aún no hay resultados',
+  deltas,
 }: StandingsTableProps) {
   if (rows.length === 0) {
     return <Text style={styles.empty}>{emptyLabel}</Text>
@@ -23,6 +27,7 @@ export function StandingsTable({
     <View style={styles.list}>
       <View style={styles.headerRow}>
         <Text style={[styles.headerCell, styles.rankCell]}>#</Text>
+        {deltas ? <Text style={[styles.headerCell, styles.deltaCell]}> </Text> : null}
         <Text style={[styles.headerCell, styles.nameCell]}>Pareja</Text>
         {STAT_COLUMNS.map((label) => (
           <Text key={label} style={[styles.headerCell, styles.statCell]}>
@@ -44,6 +49,11 @@ export function StandingsTable({
               ]}>
               {row.rank}
             </Text>
+            {deltas ? (
+              <View style={styles.deltaCell}>
+                <RankDelta delta={deltas[row.pair_id]} />
+              </View>
+            ) : null}
             <Text style={[styles.cell, styles.nameCell]} numberOfLines={1}>
               {row.pair_name}
             </Text>
@@ -103,6 +113,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   rankCell: { width: 28 },
+  deltaCell: { width: 34, alignItems: 'center', justifyContent: 'center' },
   statCell: { width: STAT_WIDTH },
   rankText: { fontFamily: Fonts.bold, color: Colors.textSecondary },
   rankPodium: { color: Colors.primary, fontSize: 16 },
