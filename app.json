@@ -3,7 +3,7 @@
     "name": "jugaMUS",
     "slug": "musapp",
     "scheme": "jugamus",
-    "version": "1.8.4",
+    "version": "1.9.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -22,7 +22,9 @@
       "appStoreUrl": "https://apps.apple.com/app/id6775626292",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "es",
-        "CFBundleLocalizations": ["es"],
+        "CFBundleLocalizations": [
+          "es"
+        ],
         "CFBundleAllowMixedLocalizations": true,
         "ITSAppUsesNonExemptEncryption": false,
         "NSPhotoLibraryUsageDescription": "jugaMUS accede a tus fotos para que puedas elegir una imagen de perfil. La foto se sube a tu cuenta y la verán otros jugadores en las partidas y torneos en los que participes."
